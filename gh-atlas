@@ -81,11 +81,18 @@ try {
         const args = ["api", "--hostname", "github.com", path];
         if (method) args.push("-X", method);
         if (body) args.push("--input", "-");
-        const out = execFileSync("gh", args, {
-          input: body ? JSON.stringify(body) : undefined,
-          encoding: "utf8",
-          stdio: ["pipe", "pipe", "pipe"],
-        });
+        let out;
+        try {
+          out = execFileSync("gh", args, {
+            input: body ? JSON.stringify(body) : undefined,
+            encoding: "utf8",
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+        } catch (error) {
+          throw Object.assign(new Error("GitHub API request failed"), {
+            status: Number(String(error.stderr).match(/HTTP (\d{3})/)?.[1]),
+          });
+        }
         return out.trim() ? JSON.parse(out) : null;
       };
       for (const number of targets(prompt, repo))

@@ -26,6 +26,12 @@ export function githubRequest(
       throw new GitHubError("read-only", 403);
     if (mutation && !/^mutation TaskMap(?:Draft|Close)\(/.test(body.query))
       throw new GitHubError("request");
+    const createLabel =
+      relative === "labels" &&
+      method === "POST" &&
+      body?.name === "atlas:started" &&
+      body?.color === "356bc4" &&
+      Object.keys(body).length === 2;
     const startLabel =
       /^issues\/[1-9]\d*\/labels$/.test(relative) &&
       method === "POST" &&
@@ -89,6 +95,7 @@ export function githubRequest(
       !title &&
       !dependency &&
       !close &&
+      !createLabel &&
       !startLabel &&
       !statusLabelRemoval &&
       !(path === "/graphql" && body && !method) &&

@@ -5,8 +5,17 @@ import atlas from "../drizzle/0002_atlas.sql";
 let ready;
 export function prepareDatabase(db) {
   if (!ready) {
-    const ddl=[cache,layout,atlas].flatMap(sql=>sql.split("--> statement-breakpoint")).map(sql=>db.prepare(sql.trim().replace(/^CREATE TABLE /,"CREATE TABLE IF NOT EXISTS ")));
-    ready=db.batch(ddl).catch(error=>{ready=undefined;throw error;});
+    const ddl = [cache, layout, atlas]
+      .flatMap((sql) => sql.split("--> statement-breakpoint"))
+      .map((sql) =>
+        db.prepare(
+          sql.trim().replace(/^CREATE TABLE /, "CREATE TABLE IF NOT EXISTS "),
+        ),
+      );
+    ready = db.batch(ddl).catch((error) => {
+      ready = undefined;
+      throw error;
+    });
   }
   return ready;
 }
