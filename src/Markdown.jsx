@@ -1,0 +1,95 @@
+import React, { useMemo } from "react";
+import { fromMarkdown } from "mdast-util-from-markdown";
+
+// React escapes text; raw HTML is never inserted into the document.
+function safeUrl(value, baseUrl) {
+  try {
+    const url = new URL(value, baseUrl);
+    return ["https:", "http:", "mailto:"].includes(url.protocol)
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export default function Markdown({ children = "", baseUrl }) {
+  const tree = useMemo(() => fromMarkdown(children), [children]);
+  const definitions = new Map();
+  function collect(node) {
+    if (node.type === "definition") definitions.set(node.identifier, node);
+    node.children?.forEach(collect);
+  }
+  collect(tree);
+  function render(node, key) {
+    const content = node.children?.map((child, index) => render(child, index));
+    const props = { key };
+    switch (node.type) {
+      case "root":
+        return content;
+      case "text":
+        return node.value;
+      case "paragraph":
+        return <p {...props}>{content}</p>;
+      case "heading":
+        return React.createElement(`h${node.depth}`, props, content);
+      case "strong":
+        return <strong {...props}>{content}</strong>;
+      case "emphasis":
+        return <em {...props}>{content}</em>;
+      case "inlineCode":
+        return <code {...props}>{node.value}</code>;
+      case "code":
+        return (
+          <pre {...props}>
+            <code>{node.value}</code>
+          </pre>
+        );
+      case "blockquote":
+        return <blockquote {...props}>{content}</blockquote>;
+      case "list":
+        return node.ordered ? (
+          <ol {...props} start={node.start}>
+            {content}
+          </ol>
+        ) : (
+          <ul {...props}>{content}</ul>
+        );
+      case "listItem":
+        return <li {...props}>{content}</li>;
+      case "break":
+        return <br {...props} />;
+      case "thematicBreak":
+        return <hr {...props} />;
+      case "link":
+      case "linkReference": {
+        const target =
+          node.type === "link" ? node : definitions.get(node.identifier);
+        const href = safeUrl(target?.url, baseUrl);
+        return href ? (
+          <a
+            {...props}
+            href={href}
+            title={target?.title}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {content}
+          </a>
+        ) : (
+          <span {...props}>{content}</span>
+        );
+      }
+      case "image":
+      case "imageReference":
+        return <span {...props}>{node.alt}</span>;
+      case "html":
+        return node.value.startsWith("<!--") ? null : node.value;
+      case "definition":
+        return null;
+      default:
+        return content || node.value || null;
+    }
+  }
+  return <div className="pr-markdown">{render(tree)}</div>;
+}

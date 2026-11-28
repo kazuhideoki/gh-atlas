@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1792299600000,
+      "tag": "0000_task_map_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1792623600000,
+      "tag": "0001_task_map_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795852800000,
+      "tag": "0002_atlas",
+      "breakpoints": true
+    }
+  ]
+}

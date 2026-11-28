@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
+import { setIssueStarted } from "./lib/issue-started.mjs";
+const {
+  values,
+  positionals: [command, arg],
+} = parseArgs({
+  allowPositionals: true,
+  options: {
+    repo: { type: "string" },
+    antigravity: { type: "boolean" },
+    "prompt-file": { type: "string" },
+  },
+});
+function repoName() {
+  const remote =
+    values.repo ||
+    execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" })
+      .trim()
+      .replace(
+        /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/,
+        "",
+      )
+      .replace(/\.git$/, "");
+  if (!/^[\w-]+\/[\w.-]+$/.test(remote) || /\/\.{1,2}$/.test(remote))
+    throw Error("Expected a GitHub owner/repo");
+  return remote;
+}
+function targets(prompt, repo) {
+  let line = prompt.split(/\r?\n/, 1)[0].trimStart();
+  const numbers = new Set();
+  while (line) {
+    const m = line.match(
+      /^(?:Issue\s+#?|#|(?:gh-atlas|task-map):\s+([\w.-]+\/[\w.-]+)#)(\d+)(?![\w.])/i,
+    );
+    if (!m) break;
+    if (m[1] && m[1].toLowerCase() !== repo.toLowerCase())
+      throw Error("指定されたリポジトリと checkout が異なります");
+    const n = Number(m[2]);
+    if (!Number.isSafeInteger(n) || n < 1) throw Error("Invalid Issue number");
+    numbers.add(n);
+    line = line.slice(m[0].length).replace(/^[\s,、と]+/, "");
+  }
+  return numbers;
+}
+try {
+  if (command === "serve" || !command) {
+    const dir = fileURLToPath(new URL(".", import.meta.url));
+    const repo = repoName();
+    execFileSync("npm", ["ci", "--ignore-scripts"], {
+      cwd: dir,
+      stdio: "inherit",
+    });
+    execFileSync("npm", ["run", "build"], { cwd: dir, stdio: "inherit" });
+    execFileSync(process.execPath, ["scripts/local.mjs", repo], {
+      cwd: dir,
+      stdio: "inherit",
+    });
+  } else if (["hook", "start"].includes(command)) {
+    let prompt;
+    if (command === "hook") {
+      const event = JSON.parse(readFileSync(0, "utf8"));
+      prompt = values.antigravity
+        ? event.invocationNum === 0 && event.lastUserInput
+        : event.hook_event_name === "UserPromptSubmit" && event.prompt;
+    } else
+      prompt = values["prompt-file"]
+        ? readFileSync(values["prompt-file"], "utf8")
+        : "#" + arg;
+    if (
+      typeof prompt === "string" &&
+      /^(?:Issue\s+#?\d|#\d|(?:gh-atlas|task-map):\s+[\w.-]+\/)/i.test(
+        prompt.trimStart(),
+      )
+    ) {
+      const repo = repoName();
+      const request = async (path, body, method) => {
+        const args = ["api", "--hostname", "github.com", path];
+        if (method) args.push("-X", method);
+        if (body) args.push("--input", "-");
+        const out = execFileSync("gh", args, {
+          input: body ? JSON.stringify(body) : undefined,
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        return out.trim() ? JSON.parse(out) : null;
+      };
+      for (const number of targets(prompt, repo))
+        await setIssueStarted(request, repo, number, true);
+    }
+    if (command === "hook") console.log("{}");
+  } else
+    throw Error(
+      "Usage: gh atlas serve | hook [--antigravity] | start NUMBER [--repo owner/name]",
+    );
+} catch (error) {
+  if (command === "hook") {
+    const warning =
+      "gh-atlas: 着手を確認できませんでした。対象と gh の権限を確認してください。";
+    console.log(
+      JSON.stringify(
+        values.antigravity
+          ? { injectSteps: [{ ephemeralMessage: warning }] }
+          : { systemMessage: warning },
+      ),
+    );
+  } else {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

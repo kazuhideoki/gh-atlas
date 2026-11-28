@@ -1,0 +1,33 @@
+# gh-atlas
+
+GitHub Issue の親子を入れ子のカードで、前提から後続への依存を矢印で表示します。リポジトリを切り替えて Issue マップと PR 一覧を利用できます。
+
+## 使い方
+
+GitHub でログインし、「リポジトリ管理」に `owner/repo` を入力します。追加直後は読み取り専用です。「GitHub の編集を許可」を選ぶと、GitHub の権限に応じて着手、タイトル変更、Close、依存編集、PR の Draft 切り替えやマージを操作できます。配置はリポジトリ別に保存されます。登録解除はこのインスタンスの配置とキャッシュを削除します。
+
+## ローカルと着手フック
+
+Node.js 22.13 以降と認証済みの GitHub CLI を用意します。
+
+```sh
+gh extension install kazuhideoki/gh-atlas
+gh atlas serve
+gh atlas start 123
+```
+
+対象 checkout の origin からリポジトリを判定します。`--repo owner/name` も指定できます。ローカルでの配置はローカル SQLite に保存します。
+
+Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInvocation に `gh atlas hook --antigravity` を設定します。先頭の `Issue 123`、`#123`、`gh-atlas: owner/name#123` を検出し、手元の gh 認証で Open Issue に `atlas:started` を追加して再取得します。フックは有効にした checkout で動作し、Site の編集ロックは Site 内の操作に適用されます。
+
+## 所有者限定 Sites へのデプロイ
+
+1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションは最長8時間で再ログインします。
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+Sites のソースにこのリポジトリの内容を反映し、デプロイ用 checkout の .openai/hosting.json に Site の project_id を設定します。dist 内の client・server と .openai の manifest・Drizzle migrations を Sites 用アーカイブとして所有者限定でデプロイします。

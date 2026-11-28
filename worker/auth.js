@@ -1,0 +1,98 @@
+const encode = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const decode = (text) =>
+  Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+const utf8 = new TextEncoder();
+const digest = async (text) =>
+  encode(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+const encryptionKey = (env) =>
+  crypto.subtle.importKey(
+    "raw",
+    decode(env.GH_ATLAS_SECRET),
+    "AES-GCM",
+    false,
+    ["encrypt", "decrypt"],
+  );
+export const json = (data, status = 200) =>
+  Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+export function github(token, path) {
+  return fetch("https://api.github.com" + path, {
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "gh-atlas",
+    },
+    redirect: "manual",
+  });
+}
+export async function authenticate(request, env) {
+  const session = request.headers.get("X-Atlas-Session");
+  if (!session || !/^[a-f0-9-]{36}$/.test(session)) return null;
+  const row = await env.DB.prepare(
+    "SELECT secret FROM atlas_sessions WHERE digest=? AND owner=? AND expires>?",
+  )
+    .bind(await digest(session), env.GH_ATLAS_OWNER_ID, Date.now())
+    .first();
+  if (!row) return null;
+  const [iv, cipher] = row.secret.split(".");
+  return new TextDecoder().decode(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: decode(iv) },
+      await encryptionKey(env),
+      decode(cipher),
+    ),
+  );
+}
+export async function exchange(request, env) {
+  const { code, verifier } = await request.json();
+  if (
+    typeof code !== "string" ||
+    typeof verifier !== "string" ||
+    !/^[\w-]{43}$/.test(verifier)
+  )
+    return json({ error: "認証情報が不正です" }, 400);
+  const redirect_uri = new URL("/callback", request.url).href;
+  const result = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({
+      client_id: env.GITHUB_CLIENT_ID,
+      client_secret: env.GITHUB_CLIENT_SECRET,
+      code,
+      code_verifier: verifier,
+      redirect_uri,
+    }),
+  });
+  const grant = await result.json();
+  if (!grant.access_token)
+    return json({ error: "GitHub の認証をやり直してください" }, 401);
+  const user = await github(grant.access_token, "/user");
+  if (!user.ok || String((await user.json()).id) !== env.GH_ATLAS_OWNER_ID)
+    return json(
+      { error: "所有者の GitHub アカウントでログインしてください" },
+      403,
+    );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await encryptionKey(env),
+    utf8.encode(grant.access_token),
+  );
+  const session = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM atlas_sessions WHERE expires<=?").bind(now),
+    env.DB.prepare("INSERT INTO atlas_sessions VALUES(?,?,?,?)").bind(
+      await digest(session),
+      env.GH_ATLAS_OWNER_ID,
+      encode(iv) + "." + encode(cipher),
+      now + 1000 * Math.min(grant.expires_in || 28800, 28800),
+    ),
+  ]);
+  return json({ session });
+}
