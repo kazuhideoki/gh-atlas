@@ -77,8 +77,8 @@ test("navigation reads sibling positions left to right and follows moved cards",
   assert.deepEqual(navigate([], null, "down"), { id: undefined });
 });
 
-/** PR検索は主対象Issueへ移動し、終了対象との混同や候補の重複を防ぐ。 */
-test("jump search resolves matching PRs to their primary issues", () => {
+/** PR検索はGitHubの終了リンクで指定された各Issueを返す。 */
+test("jump search resolves matching PRs to all their closing issues", () => {
   const issues = [
     { id: "repo#10", number: 10, title: "録音" },
     { id: "repo#11", number: 11, title: "再生" },
@@ -89,7 +89,7 @@ test("jump search resolves matching PRs to their primary issues", () => {
       number: 201,
       title: "Buffer fix",
       primary: { status: "linked", id: "repo#10" },
-      closes: ["repo#11"],
+      closes: ["repo#10", "repo#11"],
     },
     {
       id: "pr:202",
@@ -113,10 +113,12 @@ test("jump search resolves matching PRs to their primary issues", () => {
   for (const query of ["201", "#201", " #201 ", "BUFFER FIX"]) {
     assert.deepEqual(jumpCandidates(issues, prs, query), [
       { issue: issues[0], prs: [prs[0]] },
+      { issue: issues[1], prs: [prs[0]] },
     ]);
   }
   assert.deepEqual(jumpCandidates(issues, prs, "buffer"), [
     { issue: issues[0], prs: prs.slice(0, 2) },
+    { issue: issues[1], prs: [prs[0]] },
   ]);
   assert.deepEqual(jumpCandidates(issues, prs, "203"), []);
   assert.deepEqual(jumpCandidates(issues, prs, "204"), []);

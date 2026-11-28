@@ -31,3 +31,5 @@ npm run build
 ```
 
 Sites のソースにこのリポジトリの内容を反映し、デプロイ用 checkout の .openai/hosting.json に Site の project_id を設定します。dist 内の client・server と .openai の manifest・Drizzle migrations を Sites 用アーカイブとして所有者限定でデプロイします。
+
+`SITES_PROJECT_ID` を設定して `npm run package:sites` を実行すると、上記の構成で `dist/gh-atlas.tar.gz` を生成できます。

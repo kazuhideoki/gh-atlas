@@ -79,3 +79,18 @@ test("only atlas labels describe work status", () => {
       status,
     );
 });
+
+import {setIssueStarted} from "../lib/issue-started.mjs";
+test("first start creates the namespaced label and preserves unrelated labels",async()=>{
+  const labels=[{name:"status:triage"}];const writes=[];
+  const request=async(path,body,method)=>{
+    if(path.endsWith("/labels/atlas%3Astarted"))throw Object.assign(Error("missing"),{status:404});
+    if(!method)return {state:"open",labels};
+    writes.push([path,body]);
+    if(path.includes("/issues/"))labels.push({name:body.labels[0]});
+    return {};
+  };
+  await setIssueStarted(request,"demo/map",12,true);
+  assert.deepEqual(writes.map(([path])=>path),["/repos/demo/map/labels","/repos/demo/map/issues/12/labels"]);
+  assert.deepEqual(labels.map(l=>l.name),["status:triage","atlas:started"]);
+});
