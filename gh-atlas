@@ -10,6 +10,7 @@ const {
 } = parseArgs({
   allowPositionals: true,
   options: {
+    port: { type: "string" },
     repo: { type: "string" },
     antigravity: { type: "boolean" },
     "prompt-file": { type: "string" },
@@ -50,12 +51,13 @@ try {
   if (command === "serve" || !command) {
     const dir = fileURLToPath(new URL(".", import.meta.url));
     const repo = repoName();
-    execFileSync("npm", ["ci", "--ignore-scripts"], {
-      cwd: dir,
-      stdio: "inherit",
-    });
-    execFileSync("npm", ["run", "build"], { cwd: dir, stdio: "inherit" });
+    const port = values.port ?? process.env.PORT ?? "4310";
+    if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+      throw Error("Port must be between 1 and 65535");
+    const { prepareLocal } = await import("./scripts/prepare-local.mjs");
+    prepareLocal(dir);
     execFileSync(process.execPath, ["scripts/local.mjs", repo], {
+      env: { ...process.env, PORT: port },
       cwd: dir,
       stdio: "inherit",
     });

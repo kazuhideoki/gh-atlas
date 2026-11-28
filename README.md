@@ -16,7 +16,7 @@ gh atlas serve
 gh atlas start 123
 ```
 
-対象 checkout の origin からリポジトリを判定します。`--repo owner/name` も指定できます。ローカルでの配置はローカル SQLite に保存します。
+対象 checkout の origin からリポジトリを判定します。`--repo owner/name` も指定できます。ポートは `--port 4311` で変更できます。初回起動時に依存を導入し、次回以降は依存・画面ソースの変更に応じて再構築します。ローカルでの配置はローカル SQLite に保存します。
 
 Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInvocation に `gh atlas hook --antigravity` を設定します。先頭の `Issue 123`、`#123`、`gh-atlas: owner/name#123` を検出し、手元の gh 認証で Open Issue に `atlas:started` を追加して再取得します。フックは有効にした checkout で動作し、Site の編集ロックは Site 内の操作に適用されます。
 

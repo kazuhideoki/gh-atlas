@@ -67,31 +67,38 @@ export async function route(request, env, ctx, localToken) {
     );
     return json({ repo });
   }
-  const info = await github(token, "/repos/" + repo);
-  if (!info.ok)
-    return json(
-      { error: "GitHub のアクセス権を確認してください" },
-      info.status,
-    );
-  const meta = await info.json();
-  if (meta.id !== row.github_id || meta.full_name !== repo)
-    return json(
-      { error: "リポジトリが移動しました。登録を確認してください" },
-      409,
-    );
+  const resource = match[2];
+  const usesOnlyD1 =
+    resource === "/layout" || (resource === "/snapshot" && method === "GET");
+  let writable = Boolean(row.writable);
+  let canPush = false;
+  if (!usesOnlyD1) {
+    const info = await github(token, "/repos/" + repo);
+    if (!info.ok)
+      return json(
+        { error: "GitHub のアクセス権を確認してください" },
+        info.status,
+      );
+    const meta = await info.json();
+    if (meta.id !== row.github_id || meta.full_name !== repo)
+      return json(
+        { error: "リポジトリが移動しました。登録を確認してください" },
+        409,
+      );
+    canPush = Boolean(meta.permissions?.push);
+    writable = writable && canPush;
+  }
   if (!match[2] && method === "PATCH") {
     const { writable } = await request.json();
     if (typeof writable !== "boolean")
       return json({ error: "Invalid setting" }, 400);
-    if (writable && !meta.permissions?.push)
+    if (writable && !canPush)
       return json({ error: "GitHub の書き込み権限が必要です" }, 403);
     await env.DB.prepare("UPDATE atlas_repos SET writable=? WHERE repo=?")
       .bind(Number(writable), repo)
       .run();
     return json({ repo });
   }
-  const writable = Boolean(row.writable && meta.permissions?.push);
-  const resource = match[2];
   if (!resource) return json({ error: "Unknown route" }, 404);
   if (
     !writable &&

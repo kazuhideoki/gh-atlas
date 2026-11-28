@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { demo } from "../lib/demo.mjs";
+import { demo } from "./fixtures/demo.mjs";
 import { project } from "../lib/graph.mjs";
 import { dependencyView } from "../lib/dependency-view.mjs";
 import {
@@ -859,7 +859,7 @@ test("deep hierarchy projection finishes within a bounded worker process", () =>
       "-e",
       `
     import {project} from ${JSON.stringify(new URL("../lib/graph.mjs", import.meta.url).href)};
-    import {demo} from ${JSON.stringify(new URL("../lib/demo.mjs", import.meta.url).href)};
+    import {demo} from ${JSON.stringify(new URL("./fixtures/demo.mjs", import.meta.url).href)};
     const data=demo();
     data.issues=Array.from({length:60},(_,i)=>({...data.issues[0],id:'deep'+i,number:i+1,parent:i?'deep'+(i-1):null}));
     data.dependencies=Array.from({length:58},(_,i)=>({source:'deep'+(i+2),target:'deep1'}));

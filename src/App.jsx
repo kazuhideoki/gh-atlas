@@ -519,7 +519,7 @@ function RoutedEdge(props) {
 }
 const edgeTypes = { routed: RoutedEdge };
 const nodeTypes = { issue: IssueNode, collection: CollectionNode };
-function MapApp() {
+function MapApp({ repoControls }) {
   const [mode, setMode] = useState(() =>
     new URLSearchParams(location.search).get("view") === "prs"
       ? "prs"
@@ -1411,6 +1411,7 @@ function MapApp() {
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
       {snackbar}
       <PullRequests
+          repoControls={repoControls}
         active={mode === "prs"}
         mode={mode}
         onModeChange={changeMode}
@@ -1427,6 +1428,7 @@ function MapApp() {
       {keyboardDialog && <KeyboardDialog onClose={closeKeyboard} />}
       <div className="map-chrome">
         <MapToolbar
+          repoControls={repoControls}
           mode={mode}
           onModeChange={changeMode}
           view={view}
@@ -1807,9 +1809,7 @@ function MapApp() {
                       <small>
                         {!p.closesKnown
                           ? "終了対象の取得が不完全"
-                          : p.closes.includes(issue.id)
-                            ? "GitHubの終了対象"
-                            : "主対象（終了リンクとは別）"}
+                          : "GitHubの終了対象"}
                       </small>
                     </div>
                   ))}
@@ -1922,10 +1922,10 @@ function MapApp() {
     </div>
   );
 }
-export function App() {
+export function App({ repoControls }) {
   return (
     <ReactFlowProvider>
-      <MapApp />
+      <MapApp repoControls={repoControls} />
     </ReactFlowProvider>
   );
 }

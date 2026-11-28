@@ -16,6 +16,7 @@ import RefreshStatus, { refreshInfo } from "./RefreshStatus.jsx";
 import ViewSwitch from "./ViewSwitch.jsx";
 
 export default function MapToolbar({
+  repoControls,
   mode,
   onModeChange,
   view,
@@ -94,9 +95,8 @@ export default function MapToolbar({
   return (
     <header className="map-header">
       <div className="header-title">
-        <h1>
-          gh-atlas <span>/ 開発マップ</span>
-        </h1>
+        <h1 className="atlas-title">gh-atlas<span className="sr-only"> / 開発マップ</span></h1>
+          {repoControls}
         <ViewSwitch mode={mode} onChange={onModeChange} />
       </div>
       <MapSearch

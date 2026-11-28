@@ -210,6 +210,7 @@ function related(pr) {
 }
 
 export default function PullRequests({
+  repoControls,
   active,
   state,
   mode,
@@ -550,9 +551,8 @@ export default function PullRequests({
         className={`pr-header${searchOpen || query ? " search-open" : ""}`}
       >
         <div className="header-title">
-          <h1>
-            gh-atlas <span>/ PR一覧</span>
-          </h1>
+          <h1 className="atlas-title">gh-atlas<span className="sr-only"> / PR一覧</span></h1>
+          {repoControls}
           <details className="pr-mobile-status">
             <summary aria-label="PR一覧の更新状況">
               <span>PR一覧</span>

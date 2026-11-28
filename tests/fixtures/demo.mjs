@@ -1,4 +1,4 @@
-import { snapshotVersion } from "./snapshot.mjs";
+import { snapshotVersion } from "../../lib/snapshot.mjs";
 export function demo() {
   const repo = "demo/task-map";
   const rows = [

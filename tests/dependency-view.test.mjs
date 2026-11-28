@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { demo } from "../lib/demo.mjs";
+import { demo } from "./fixtures/demo.mjs";
 import { project } from "../lib/graph.mjs";
 import {
   dependencyView,

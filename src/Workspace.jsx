@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { App } from "./App.jsx";
-import { atlasRequest, pendingWrites } from "./atlas-api.js";
+import { atlasRequest, pendingWrites, currentSession } from "./atlas-api.js";
 const requested = new URLSearchParams(location.search).get("repo");
 const encode = (bytes) =>
   btoa(String.fromCharCode(...bytes))
@@ -38,7 +38,7 @@ async function login() {
   );
   const { clientId, localSession } = await api("/api/auth/config");
   if (localSession) {
-    sessionStorage.setItem("gh-atlas-session", localSession);
+    localStorage.setItem("gh-atlas-session", localSession);
     location.reload();
     return;
   }
@@ -65,7 +65,7 @@ async function completeLogin() {
     code: query.get("code"),
     verifier: pending.verifier,
   });
-  sessionStorage.setItem("gh-atlas-session", session);
+  localStorage.setItem("gh-atlas-session", session);
   choose(pending.repo, true);
 }
 export function Workspace() {
@@ -75,7 +75,7 @@ export function Workspace() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [writing, setWriting] = useState(false);
-  const session = sessionStorage.getItem("gh-atlas-session");
+  const session = currentSession();
   const selected = repos?.find((row) => row.repo === requested);
   async function run(action) {
     setError("");
@@ -110,36 +110,43 @@ export function Workspace() {
       choose(data.repo);
     });
   }
+  const controls = (
+    <div className="atlas-controls">
+      {session && (
+        <>
+          <select
+            aria-label="リポジトリ"
+            value={selected?.repo || ""}
+            disabled={busy || writing || !repos?.length}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {!selected && <option value="">リポジトリを選択</option>}
+            {repos?.map((r) => (
+              <option key={r.repo}>{r.repo}</option>
+            ))}
+          </select>
+          {selected && (
+            <small>{selected.writable ? "編集可" : "読み取り専用"}</small>
+          )}
+          <button
+            disabled={busy || writing}
+            aria-expanded={editing}
+            onClick={() => setEditing(!editing)}
+          >
+            リポジトリ管理
+          </button>
+        </>
+      )}
+    </div>
+  );
   return (
     <div className="atlas-workspace">
-      <header className="atlas-bar">
-        <strong>gh-atlas</strong>
-        {session && (
-          <>
-            <select
-              aria-label="リポジトリ"
-              value={selected?.repo || ""}
-              disabled={busy || writing || !repos?.length}
-              onChange={(e) => choose(e.target.value)}
-            >
-              {!selected && <option value="">リポジトリを選択</option>}
-              {repos?.map((r) => (
-                <option key={r.repo}>{r.repo}</option>
-              ))}
-            </select>
-            {selected && (
-              <small>{selected.writable ? "編集可" : "読み取り専用"}</small>
-            )}
-            <button
-              disabled={busy || writing}
-              aria-expanded={editing}
-              onClick={() => setEditing(!editing)}
-            >
-              リポジトリ管理
-            </button>
-          </>
-        )}
-      </header>
+      {!selected && (
+        <header className="atlas-bar">
+          <strong>gh-atlas</strong>
+          {controls}
+        </header>
+      )}
       {error && <p role="alert">{error}</p>}
       {!session && (
         <section className="atlas-panel">
@@ -198,7 +205,7 @@ export function Workspace() {
           ))}
         </section>
       )}
-      {selected && <App key={selected.repo} />}
+      {selected && <App key={selected.repo} repoControls={controls} />}
     </div>
   );
 }

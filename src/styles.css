@@ -633,7 +633,7 @@ a:hover {
   display: flex;
   flex-direction: column;
 }
-header {
+.map-header, .pr-header {
   min-height: 60px;
   flex-shrink: 0;
   border-bottom: 1px solid #e4e7eb;
@@ -1191,7 +1191,7 @@ small {
   color: #657188;
 }
 @media (max-width: 1799px) {
-  header {
+  .map-header, .pr-header {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .toolbar {
@@ -1223,7 +1223,7 @@ small {
   aside {
     display: none;
   }
-  header {
+  .map-header, .pr-header {
     grid-template-columns: minmax(0, 1fr);
     padding: 10px 12px;
   }
@@ -2483,7 +2483,7 @@ main > .warning {
 }
 .atlas-workspace{height:100dvh;display:flex;flex-direction:column}
 .atlas-workspace>.app,.atlas-workspace>div:last-child{flex:1;min-height:0;max-height:100%}
-.atlas-bar,.atlas-row{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.atlas-controls,.atlas-bar,.atlas-row{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
 .atlas-bar{background:white;border-bottom:1px solid #ced6df;padding:.4rem .8rem;z-index:3}
 .atlas-bar select,.atlas-panel input{max-width:100%}
 .atlas-bar strong{color:#172b42}
@@ -2491,3 +2491,20 @@ main > .warning {
 .atlas-panel{padding:1rem;background:white;border-bottom:1px solid #ced6df;overflow:auto;max-height:50vh}
 .atlas-panel h1,.atlas-panel h2{font-size:1.15rem;margin:0 0 .7rem}
 .atlas-row{padding:.45rem 0}
+
+.atlas-controls {min-width:0;gap:.35rem;flex-wrap:nowrap}
+.atlas-controls select {min-width:0;max-width:min(24vw,20rem);text-overflow:ellipsis}
+.atlas-controls small,.atlas-controls button {white-space:nowrap}
+.map-header {grid-template-columns:auto minmax(44px,460px) auto;justify-content:space-between}
+@media(max-width:1050px) {
+  .header-title .atlas-title {display:none}
+  .header-title {gap:4px}
+}
+@media(max-width:760px) {
+  .map-header,.pr-header {display:flex;flex-wrap:wrap;justify-content:flex-start}
+  .map-header .header-title,.pr-header .header-title {display:flex;flex-wrap:wrap;flex:1 1 auto}
+  .atlas-controls select {max-width:min(42vw,15rem)}
+  .atlas-controls small {font-size:.7rem}
+}
+
+.sr-only {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
