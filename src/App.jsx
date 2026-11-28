@@ -8,9 +8,7 @@ import { dependencyTooltip } from "../lib/dependency-notes.mjs";
 import { validateDependency } from "../lib/dependency-edit.mjs";
 import { useLayoutSync } from "./useLayoutSync.js";
 import { createSnapshotPoller } from "../lib/snapshot-poll.mjs";
-import RefreshStatus from "./RefreshStatus.jsx";
 import MapToolbar from "./MapToolbar.jsx";
-import MapSettings from "./MapSettings.jsx";
 import IssueStarted from "./IssueStarted.jsx";
 import DetailToggle from "./DetailToggle.jsx";
 import PullRequests from "./PullRequests.jsx";
@@ -54,7 +52,7 @@ import {
   RepoIcon,
 } from "@primer/octicons-react";
 import "@xyflow/react/dist/style.css";
-import { project, resolveScope, statusText } from "../lib/graph.mjs";
+import { project, statusText } from "../lib/graph.mjs";
 import {
   dependencyView,
   prerequisiteState,
@@ -68,16 +66,11 @@ import {
 } from "../lib/dependency-routing.mjs";
 import { direction, navigate } from "../lib/keyboard.mjs";
 import { KeyboardDialog } from "./Keyboard.jsx";
-const depths = [0, 1, 2, 3, 99];
 const defaults = {
-  depth: 1,
   collapsed: {},
   positions: {},
-  query: "",
   status: "open",
   showClosedStandalone: false,
-  kind: "all",
-  scope: "",
 };
 function Link({ item, children, shortcuts }) {
   return item.url?.startsWith("https://github.com/") ? (
@@ -541,8 +534,7 @@ function MapApp() {
     [loaded, setLoaded] = useState(false),
     [selection, setSelection] = useState(null),
     [hoveredRelation, setHoveredRelation] = useState(null),
-    [notice, setNotice] = useState(""),
-    [sidebar, setSidebar] = useState(true);
+    [notice, setNotice] = useState("");
   const [refreshSending, setRefreshSending] = useState(false);
   const refreshPending = useRef(false);
   const [refreshError, setRefreshError] = useState(null);
@@ -603,7 +595,8 @@ function MapApp() {
     );
     if (!result.warning) showSuccess(message);
   }
-  const [keyboardDialog, setKeyboardDialog] = useState(null);
+  const [keyboardDialog, setKeyboardDialog] = useState(false);
+  const searchRef = useRef(null);
   const [activeId, setActiveId] = useState(null);
   const flow = useReactFlow();
   const lastFilter = useRef(null);
@@ -707,7 +700,7 @@ function MapApp() {
   }, [snapshot?.repo]);
   function changeMode(next) {
     setMode(next);
-    setKeyboardDialog(null);
+    setKeyboardDialog(false);
     const url = new URL(location.href);
     url.searchParams.set("view", next);
     history.replaceState(null, "", url);
@@ -741,7 +734,6 @@ function MapApp() {
         saved && typeof saved === "object"
           ? {
               ...defaults,
-              ...saved,
               status: [
                 "all",
                 "open",
@@ -753,10 +745,9 @@ function MapApp() {
               ].includes(saved.status)
                 ? saved.status
                 : defaults.status,
-              scope: resolveScope(snapshot, saved.scope),
               positions: saved.positions || {},
+              showClosedStandalone: saved.showClosedStandalone === true,
               collapsed: saved.collapsed || {},
-              query: typeof saved.query === "string" ? saved.query : "",
               viewport:
                 saved.viewport && Number.isFinite(saved.viewport.zoom)
                   ? saved.viewport
@@ -770,13 +761,6 @@ function MapApp() {
     setLoaded(true);
   }, [snapshot?.repo]);
   useEffect(() => {
-    if (!loaded || !snapshot) return;
-    setView((current) => {
-      const scope = resolveScope(snapshot, current.scope);
-      return scope === current.scope ? current : { ...current, scope };
-    });
-  }, [loaded, snapshot]);
-  useEffect(() => {
     if (loaded && snapshot)
       try {
         localStorage.setItem(`task-map:${snapshot.repo}`, JSON.stringify(view));
@@ -785,43 +769,6 @@ function MapApp() {
       }
   }, [view, loaded, snapshot?.repo]);
   const set = (patch) => setView((v) => ({ ...v, ...patch }));
-  useEffect(() => {
-    function onKeyDown(event) {
-      if (
-        mode !== "issues" ||
-        !loaded ||
-        keyboardDialog ||
-        event.target.closest("dialog") ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        !event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        !["ArrowDown", "ArrowUp"].includes(event.key) ||
-        event.target.closest(
-          "input, textarea, select, [contenteditable]:not([contenteditable='false'])",
-        )
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      setView((v) => {
-        const index = depths.indexOf(Number(v.depth));
-        const next = Math.max(
-          0,
-          Math.min(
-            depths.length - 1,
-            index + (event.key === "ArrowDown" ? 1 : -1),
-          ),
-        );
-        if (depths[next] === Number(v.depth)) return v;
-        return { ...v, depth: depths[next], collapsed: {} };
-      });
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [loaded, keyboardDialog, mode]);
   const toggle = useCallback(
     (id, wasClosed) =>
       setView((v) => ({
@@ -1054,22 +1001,14 @@ function MapApp() {
   }
   useEffect(() => {
     if (!loaded || !graph) return;
-    const filter = JSON.stringify([
-      view.query,
-      view.scope,
-      view.kind,
-      view.status,
-      view.showClosedStandalone,
-    ]);
+    const filter = JSON.stringify([view.status, view.showClosedStandalone]);
     if (
       lastFilter.current !== null &&
       lastFilter.current !== filter &&
       !pendingJump.current
     ) {
       if (window.matchMedia("(max-width: 760px)").matches) {
-        const target =
-          nodes.find((n) => n.id === view.scope) ||
-          nodes.find((n) => n.type === "issue");
+        const target = nodes.find((n) => n.type === "issue");
         if (target)
           flow.fitView({
             nodes: [{ id: target.id }],
@@ -1261,14 +1200,22 @@ function MapApp() {
     }
     const resetFilters =
       !graph.matched.has(id) && !nodes.some((n) => n.id === id);
+    const showClosedStandalone =
+      target?.state === "closed" &&
+      !target.parent &&
+      target.parentKnown &&
+      !graph.children.has(id);
     pendingJump.current = id;
     set({
       ...(resetFilters
-        ? { scope: "", query: "", kind: "all", status: "all" }
+        ? {
+            status: "all",
+            showClosedStandalone:
+              view.showClosedStandalone || showClosedStandalone,
+          }
         : {}),
       collapsed,
     });
-    setKeyboardDialog(null);
   }
   useEffect(() => {
     if (
@@ -1278,7 +1225,7 @@ function MapApp() {
       const id = pendingJump.current;
       const frame = requestAnimationFrame(() => {
         pendingJump.current = null;
-        selectNode(id);
+        selectNode(id, false);
         requestAnimationFrame(() =>
           flow.fitView({
             nodes: [{ id }],
@@ -1312,7 +1259,7 @@ function MapApp() {
     }
   }, [nodes, activeId, graph]);
   function closeKeyboard() {
-    setKeyboardDialog(null);
+    setKeyboardDialog(false);
     requestAnimationFrame(focusMap);
   }
   useEffect(() => {
@@ -1327,7 +1274,8 @@ function MapApp() {
       event.keyCode === 229 ||
       event.nativeEvent?.isComposing ||
       keyboardDialog ||
-      event.target.closest("dialog")
+      event.target.closest("dialog") ||
+      document.querySelector(".map-status-panel:popover-open")
     )
       return;
     const editing = event.target.closest(
@@ -1411,7 +1359,8 @@ function MapApp() {
     }
     if (event.key === "/" || event.key === "?") {
       event.preventDefault();
-      setKeyboardDialog(event.key === "/" ? "jump" : "help");
+      if (event.key === "/") searchRef.current?.open();
+      else setKeyboardDialog(true);
       return;
     }
     if (!onMap) return;
@@ -1458,9 +1407,6 @@ function MapApp() {
     }
   }
 
-  function all() {
-    set({ scope: "", query: "", kind: "all", status: "all" });
-  }
   return (
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
       {snackbar}
@@ -1478,82 +1424,26 @@ function MapApp() {
             setActionWarning({ operation: "merge", message: result.warning });
         }}
       />
-      {keyboardDialog && (
-        <KeyboardDialog
-          mode={keyboardDialog}
-          issues={snapshot?.issues || []}
-          prs={snapshot?.prs || []}
-          onJump={jump}
-          onClose={closeKeyboard}
-          onFilter={(query) => {
-            set({ query });
-            closeKeyboard();
-          }}
-          actions={[
-            { label: "課題へ移動 /", run: () => setKeyboardDialog("jump") },
-            {
-              label: "更新",
-              run: () => {
-                closeKeyboard();
-                if (!state.working) refresh();
-              },
-            },
-            {
-              label: "絞り込み解除",
-              run: () => {
-                all();
-                closeKeyboard();
-              },
-            },
-            {
-              label: "サイドバー切替",
-              run: () => {
-                setSidebar(!sidebar);
-                closeKeyboard();
-              },
-            },
-          ]}
-        />
-      )}
+      {keyboardDialog && <KeyboardDialog onClose={closeKeyboard} />}
       <div className="map-chrome">
         <MapToolbar
           mode={mode}
           onModeChange={changeMode}
           view={view}
           set={set}
-          snapshot={snapshot}
-          graph={graph}
-          working={state.working || refreshSending}
-          refreshDisabled={refreshDisabled}
-          refresh={refresh}
-          search={() => setKeyboardDialog("jump")}
-          help={() => setKeyboardDialog("help")}
-          sidebarOpen={sidebar}
-          sidebar={() => setSidebar(!sidebar)}
-        />
-        <RefreshStatus
-          title={
-            view.scope
-              ? `#${graph?.issues.get(view.scope)?.number}`
-              : "開発マップ"
-          }
           state={state}
           sending={refreshSending}
-          error={refreshError?.message}
-          wait={refreshWait}
+          refreshError={refreshError?.message}
+          refreshDisabled={refreshDisabled}
+          refreshWait={refreshWait}
           refresh={refresh}
-          disabled={refreshDisabled}
+          searchRef={searchRef}
+          onJump={jump}
+          focusMap={focusMap}
+          help={() => setKeyboardDialog(true)}
         />
       </div>
       <div className="workspace">
-        {sidebar && (
-          <MapSettings
-            view={view}
-            set={set}
-            snapshot={snapshot}
-            graph={graph}
-          />
-        )}
         <main className={selection ? "has-detail" : undefined}>
           {actionWarning && (
             <div className="action-warning" role="alert">
@@ -1722,18 +1612,7 @@ function MapApp() {
                 <Background gap={24} size={1} color="#e4e9f0" />
                 <Controls showInteractive={false} onFitView={fitScene} />
                 <MiniMap
-                  style={
-                    sidebar
-                      ? {
-                          position: "fixed",
-                          left: 18,
-                          bottom: 70,
-                          width: 220,
-                          height: 150,
-                          margin: 0,
-                        }
-                      : undefined
-                  }
+                  position="bottom-left"
                   pannable
                   zoomable
                   nodeColor={(n) =>
