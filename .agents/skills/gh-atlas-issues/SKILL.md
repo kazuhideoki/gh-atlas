@@ -1,13 +1,12 @@
 ---
 description: 計画を親子Issueに分ける、既存のGitHub Issueを整理する、必須の依存関係と理由を登録する依頼に使う。gh-atlasで親子カードと依存の矢印を確認できる形に整える。
 metadata:
-  github-path: skills/gh-atlas-issues
-  github-ref: refs/heads/main
-  github-repo: https://github.com/kazuhideoki/gh-atlas
-  github-tree-sha: 24dde8365d48c21801ee8b809d14e560587bd96d
+    github-path: skills/gh-atlas-issues
+    github-ref: refs/heads/main
+    github-repo: https://github.com/kazuhideoki/gh-atlas
+    github-tree-sha: 24dde8365d48c21801ee8b809d14e560587bd96d
 name: gh-atlas-issues
 ---
-
 対象リポジトリと既存Issueを確認し、そのプロジェクトの起票規約に従う。相談・案だけの依頼には、各Issueの目的、親子、必須の前提とその理由を提示する。作成・更新を依頼された範囲でGitHubに反映する。
 
 - 親子は成果を構成する作業のまとまりとして扱う。GitHub標準のsub-issuesに子を登録する。
