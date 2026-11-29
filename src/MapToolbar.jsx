@@ -205,7 +205,7 @@ export default function MapToolbar({
             }}
           >
             <TerminalIcon size={16} aria-hidden="true" />
-            <span className="menu-action-label">Skill・Hook の登録</span>
+            <span className="menu-action-label">Skill・Hook の登録・解除</span>
           </button>
         )}
         <button

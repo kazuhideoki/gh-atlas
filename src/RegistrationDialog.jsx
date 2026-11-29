@@ -79,7 +79,7 @@ export function RegistrationDialog({ close }) {
       onKeyDown={(event) => event.stopPropagation()}
     >
       <div className="dialog-heading">
-        <h2 id="registration-title">gh-atlas Skill・Hook の登録</h2>
+        <h2 id="registration-title">gh-atlas Skill・Hook の登録・解除</h2>
         <button onClick={() => ref.current.close()}>
           閉じる <kbd>Esc</kbd>
         </button>
@@ -122,7 +122,7 @@ export function RegistrationDialog({ close }) {
           で接続します。拡張を初めて使う場合はこちらを実行してください。
         </p>
         <Command command="gh extension install kazuhideoki/gh-atlas" />
-        <p>導入済みで setup が使えない場合</p>
+        <p>導入済みでコマンドが使えない場合</p>
         <Command command="gh extension upgrade gh-atlas" />
         <p>起票スキルのみ</p>
         <Command
@@ -140,6 +140,32 @@ export function RegistrationDialog({ close }) {
           "Codexの /hooks でHookを確認し、信頼してください。"}
         登録後は新しい会話で「この計画を親子Issueに分けて。まずは案だけ」と頼めます。
       </p>
+      <details>
+        <summary>Skill・Hook の登録を解除する方法</summary>
+        <p>
+          登録時と同じエージェントと範囲を選んでください。
+          {scope === "project" &&
+            "対象リポジトリの作業ディレクトリで実行してください。"}
+          {scope === "project" &&
+            agent !== "claude-code" &&
+            "Codex と Antigravity で共有する Skill は、両方から解除されます。"}
+        </p>
+        <p>Skill と Hook をまとめて解除</p>
+        <Command
+          key={"uninstall" + args}
+          command={`gh atlas uninstall ${args}`}
+        />
+        <p>起票スキルのみ</p>
+        <Command
+          key={"uninstall-skill" + args}
+          command={`gh atlas skill uninstall ${args}`}
+        />
+        <p>着手Hookのみ</p>
+        <Command
+          key={"uninstall-hook" + args}
+          command={`gh atlas hook uninstall ${args}`}
+        />
+      </details>
     </dialog>
   );
 }

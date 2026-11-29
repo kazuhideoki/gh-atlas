@@ -234,7 +234,7 @@ export function Workspace() {
         <header className="atlas-bar">
           <strong>gh-atlas</strong>
           <button onClick={() => setRegistration(true)}>
-            Skill・Hook の登録
+            Skill・Hook の登録・解除
           </button>
           {session && (
             <div className="atlas-controls">
@@ -325,7 +325,7 @@ export function Workspace() {
           ))}
           {selected && (
             <button onClick={() => setRegistration(true)}>
-              Skill・Hook の登録
+              Skill・Hook の登録・解除
             </button>
           )}
           <button type="button" disabled={busy || writing} onClick={logout}>

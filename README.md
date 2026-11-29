@@ -34,9 +34,9 @@ Sites のソースにこのリポジトリの内容を反映し、デプロイ�
 
 `SITES_PROJECT_ID` を設定して `npm run package:sites` を実行すると、上記の構成で `dist/gh-atlas.tar.gz` を生成できます。
 
-## エージェントに Skill・Hook を登録する
+## エージェントの Skill・Hook を登録・解除する
 
-マップとPR一覧の右上の「⋯」から「Skill・Hook の登録」を開き、エージェントと登録範囲を選ぶと、手元で実行するコマンドをコピーできます。Sitesを読み取り専用で利用していても、エージェントは手元のGitHub認証と権限で操作します。
+マップとPR一覧の右上の「⋯」から「Skill・Hook の登録・解除」を開き、エージェントと登録範囲を選ぶと、手元で実行するコマンドをコピーできます。Sitesを読み取り専用で利用していても、エージェントは手元のGitHub認証と権限で操作します。
 
 `gh skill install` 対応のGitHub CLI、Node.js 22.13以降、認証済みの `gh` を用意します。拡張の初回導入は `gh extension install kazuhideoki/gh-atlas`、導入済みなら `gh extension upgrade gh-atlas` で更新します。
 
@@ -52,3 +52,11 @@ gh atlas hook install --agent claude-code --scope project
 ```
 
 新しい会話で「この計画を親子Issueに分けて。まずは案だけ」と頼み、案が決まったら登録を依頼します。マップには親子カードと依存の矢印・理由が表示されます。Issue詳細の着手文面を対象リポジトリの会話に貼って送ると、Hookが `atlas:started` を付けます。
+
+解除するときも、登録時と同じ `--agent` と `--scope` を指定します。`project` を指定する場合は対象リポジトリ内で実行します。リポジトリ単位の Codex と Antigravity は `.agents/skills` を共有するため、Skill は両方から解除されます。
+
+```sh
+gh atlas uninstall --agent codex --scope user       # Skill と Hook
+gh atlas skill uninstall --agent codex --scope user # Skill のみ
+gh atlas hook uninstall --agent codex --scope user  # Hook のみ
+```

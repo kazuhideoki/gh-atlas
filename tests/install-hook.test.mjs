@@ -28,10 +28,10 @@ for (const [agent, userFile, projectFile] of [
       execFileSync("git", ["init", "-q", repo]);
       const path =
         scope === "user" ? join(dir, userFile) : join(repo, projectFile);
-      const run = () =>
+      const run = (action = "install") =>
         spawnSync(
           process.execPath,
-          [cli, "hook", "install", "--agent", agent, "--scope", scope],
+          [cli, "hook", action, "--agent", agent, "--scope", scope],
           {
             cwd,
             encoding: "utf8",
@@ -68,8 +68,14 @@ for (const [agent, userFile, projectFile] of [
       assert.deepEqual(config, prior);
       assert.equal(run().status, 0);
       assert.equal(readFileSync(path, "utf8"), saved);
+      assert.equal(run("uninstall").status, 0);
+      assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), prior);
+      const uninstalled = readFileSync(path, "utf8");
+      assert.equal(run("uninstall").status, 0);
+      assert.equal(readFileSync(path, "utf8"), uninstalled);
       writeFileSync(path, "{broken");
       assert.equal(run().status, 1);
+      assert.equal(run("uninstall").status, 1);
       assert.equal(readFileSync(path, "utf8"), "{broken");
     });
   }
