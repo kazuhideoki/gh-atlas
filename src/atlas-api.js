@@ -1,3 +1,5 @@
+import { clearRepositoryCache } from "./repository-cache.js";
+
 const pageRepo = new URLSearchParams(location.search).get("repo");
 const lifetime = new AbortController();
 addEventListener("pagehide", () => lifetime.abort(), { once: true });
@@ -18,12 +20,14 @@ export async function atlasRequest(path, options = {}) {
   )
     signedIn = true;
   if (
-    signedIn &&
     response.status === 401 &&
     response.headers.get("X-Atlas-Auth") === "required"
   ) {
-    signedIn = false;
-    location.reload();
+    clearRepositoryCache();
+    if (signedIn) {
+      signedIn = false;
+      location.reload();
+    }
   }
   return response;
 }

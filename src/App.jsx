@@ -1,4 +1,8 @@
 import { repoFetch } from "./atlas-api.js";
+import {
+  readRepositoryCache,
+  writeRepositoryCache,
+} from "./repository-cache.js";
 import { openGitHub } from "./open-github.js";
 import IssueClose from "./IssueClose.jsx";
 import IssueTitle from "./IssueTitle.jsx";
@@ -22,6 +26,7 @@ import {
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useEffectEvent,
   useMemo,
   useCallback,
@@ -513,17 +518,17 @@ function RoutedEdge(props) {
 }
 const edgeTypes = { routed: RoutedEdge };
 const nodeTypes = { issue: IssueNode, collection: CollectionNode };
-function MapApp({ repoSelect, repoManage }) {
+function MapApp({ repo, repoSelect, repoManage }) {
   const [mode, setMode] = useState(() =>
     new URLSearchParams(location.search).get("view") === "prs"
       ? "prs"
       : "issues",
   );
-  const [state, setState] = useState({
-      snapshot: null,
+  const [state, setState] = useState(() => ({
+      snapshot: readRepositoryCache(repo, "snapshot"),
       working: true,
       error: "",
-    }),
+    })),
     [view, setView] = useState(defaults),
     [loaded, setLoaded] = useState(false),
     [selection, setSelection] = useState(null),
@@ -588,6 +593,7 @@ function MapApp({ repoSelect, repoManage }) {
   function applyActionSnapshot(snapshot) {
     if (snapshot) {
       snapshotRevision.current++;
+      writeRepositoryCache(repo, "snapshot", snapshot);
       setState((state) => ({ ...state, snapshot }));
     }
     pollSnapshot.current();
@@ -605,6 +611,7 @@ function MapApp({ repoSelect, repoManage }) {
         const s = await r.json();
         if (revision !== snapshotRevision.current) return 500;
         if (alive) {
+          writeRepositoryCache(repo, "snapshot", s.snapshot);
           setState(s);
           setRefreshError((error) =>
             s.working || Date.parse(s.snapshot?.fetchedAt) >= error?.at
@@ -665,9 +672,10 @@ function MapApp({ repoSelect, repoManage }) {
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, []);
+  }, [repo]);
   const snapshot = state.snapshot;
-  useEffect(() => {
+  const snapshotRepo = snapshot?.repo;
+  useLayoutEffect(() => {
     if (!snapshot?.repo) return;
     const requested = new URLSearchParams(location.search).get("view");
     try {
@@ -709,11 +717,11 @@ function MapApp({ repoSelect, repoManage }) {
     setView,
     showSuccess,
   );
-  useEffect(() => {
-    if (!snapshot) return;
+  useLayoutEffect(() => {
+    if (!snapshotRepo) return;
     try {
       const saved = JSON.parse(
-        localStorage.getItem(`task-map:${snapshot.repo}`) || "null",
+        localStorage.getItem(`task-map:${snapshotRepo}`) || "null",
       );
       setView(
         saved && typeof saved === "object"
@@ -744,15 +752,15 @@ function MapApp({ repoSelect, repoManage }) {
       setNotice("表示設定を読み込めませんでした。初期表示を使用しています。");
     }
     setLoaded(true);
-  }, [snapshot?.repo]);
+  }, [snapshotRepo]);
   useEffect(() => {
-    if (loaded && snapshot)
+    if (loaded && snapshotRepo)
       try {
-        localStorage.setItem(`task-map:${snapshot.repo}`, JSON.stringify(view));
+        localStorage.setItem(`task-map:${snapshotRepo}`, JSON.stringify(view));
       } catch {
         setNotice("表示設定を保存できません。");
       }
-  }, [view, loaded, snapshot?.repo]);
+  }, [view, loaded, snapshotRepo]);
   const set = (patch) => setView((v) => ({ ...v, ...patch }));
   const toggle = useCallback(
     (id, wasClosed) =>
@@ -1426,6 +1434,7 @@ function MapApp({ repoSelect, repoManage }) {
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
       {snackbar}
       <PullRequests
+        repo={repo}
         repoSelect={repoSelect}
         repoManage={repoManage}
         active={mode === "prs"}
@@ -1945,10 +1954,10 @@ function MapApp({ repoSelect, repoManage }) {
     </div>
   );
 }
-export function App({ repoSelect, repoManage }) {
+export function App({ repo, repoSelect, repoManage }) {
   return (
     <ReactFlowProvider>
-      <MapApp repoSelect={repoSelect} repoManage={repoManage} />
+      <MapApp repo={repo} repoSelect={repoSelect} repoManage={repoManage} />
     </ReactFlowProvider>
   );
 }

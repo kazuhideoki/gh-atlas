@@ -1,6 +1,17 @@
 import { repoFetch, repoMutation } from "./atlas-api.js";
+import {
+  readRepositoryCache,
+  writeRepositoryCache,
+} from "./repository-cache.js";
 import { openGitHub } from "./open-github.js";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   CheckIcon,
   GearIcon,
@@ -205,6 +216,7 @@ function related(pr) {
 }
 
 export default function PullRequests({
+  repo,
   repoSelect,
   repoManage,
   active,
@@ -218,7 +230,9 @@ export default function PullRequests({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("active");
   const [selected, setSelected] = useState(null);
-  const [summary, setSummary] = useState(null);
+  const [summary, setSummary] = useState(() =>
+    readRepositoryCache(repo, "prs"),
+  );
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -251,7 +265,7 @@ export default function PullRequests({
   visible.current = active;
   const lastRepo = useRef(snapshot?.repo);
   lastRepo.current = snapshot?.repo;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!snapshot?.repo) return;
     try {
       const saved = JSON.parse(
@@ -278,6 +292,9 @@ export default function PullRequests({
     }
     setRestoredRepo(snapshot.repo);
   }, [snapshot?.repo]);
+  useEffect(() => {
+    if (summary) writeRepositoryCache(repo, "prs", summary);
+  }, [repo, summary]);
   const persist = useCallback(() => {
     if (!snapshot?.repo || restoredRepo !== snapshot.repo) return;
     try {
