@@ -8,7 +8,7 @@ import {
   historicalPrDetail,
 } from "../lib/pull-requests.mjs";
 import { githubRequest } from "../worker/github.js";
-import { createApi } from "../worker/api.js";
+import { createApi, handleApi } from "../worker/api.js";
 import { demo } from "./fixtures/demo.mjs";
 const head = "a".repeat(40),
   base = "b".repeat(40);
@@ -39,6 +39,78 @@ function raw(overrides = {}) {
     ...overrides,
   };
 }
+
+test("hosted PR writes reconcile after the operation deadline expires", async (t) => {
+  for (const [action, mutationInput, confirmed, status] of [
+    ["merge", input, { mergedAt: "now" }, "merged"],
+    [
+      "close",
+      { expectedStatus: "open", headSha: head },
+      { state: "CLOSED" },
+      "closed",
+    ],
+    [
+      "draft",
+      { expectedStatus: "open", headSha: head, draft: true },
+      { isDraft: true },
+      "draft",
+    ],
+  ]) {
+    await t.test(action, async (t) => {
+      let now = 100_000;
+      t.mock.method(Date, "now", () => now);
+      const timeout = t.mock.method(AbortSignal, "timeout");
+      const calls = [];
+      let current = raw({ id: "PR_202" });
+      t.mock.method(globalThis, "fetch", async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        if (init.method === "PUT" || payload.query.startsWith("mutation")) {
+          calls.push("write");
+          current = { ...current, ...confirmed };
+          now += 25_000;
+          throw new DOMException("write deadline expired", "TimeoutError");
+        }
+        calls.push("read");
+        return Response.json({
+          data: {
+            repository: {
+              viewerPermission: "WRITE",
+              squashMergeAllowed: true,
+              pullRequest: current,
+            },
+          },
+        });
+      });
+      const env = {
+        DB: {
+          prepare: () => ({
+            bind: () => ({ run: async () => ({}), first: async () => ({}) }),
+          }),
+        },
+      };
+      const response = await handleApi(
+        new Request("https://map.test/api/pulls/202/" + action, {
+          method: "POST",
+          headers: { "x-task-map": action },
+          body: JSON.stringify(mutationInput),
+        }),
+        env,
+        {},
+        "example/project",
+        "fake",
+        true,
+      );
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).pr.status, status);
+      assert.deepEqual(calls, ["read", "write", "read"]);
+      assert.deepEqual(
+        timeout.mock.calls.map((call) => call.arguments[0]),
+        [25_000, 25_000, 5_000],
+      );
+    });
+  }
+});
+
 function fixture(overrides = {}, options = {}) {
   let current = raw(overrides);
   const writes = [],

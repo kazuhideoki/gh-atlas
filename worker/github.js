@@ -12,6 +12,11 @@ export class GitHubError extends Error {
 // GraphQL ignores a BOM, commas, whitespace and line comments between tokens.
 const ignoredGraphqlPrefix = /^(?:[\uFEFF, \t\r\n]|#[^\r\n]*)*/;
 
+// The PR write may have used the entire operation deadline before losing its response.
+export function githubReconciliationRequest(token, repo) {
+  return githubRequest(token, repo, false, fetch, Date.now() + 5000);
+}
+
 export function githubRequest(
   token,
   repo,
