@@ -4,6 +4,7 @@ import { RegistrationDialog } from "./RegistrationDialog.jsx";
 import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";
 import { atlasRequest, pendingWrites } from "./atlas-api.js";
+import { clearRepositoryCache } from "./repository-cache.js";
 const requested = new URLSearchParams(location.search).get("repo");
 const encode = (bytes) =>
   btoa(String.fromCharCode(...bytes))
@@ -200,6 +201,7 @@ export function Workspace() {
   function logout() {
     return run(async () => {
       await api("/api/auth/logout", "POST");
+      clearRepositoryCache();
       location.reload();
     });
   }
@@ -308,6 +310,7 @@ export function Workspace() {
                   if (confirm(r.repo + " の登録と保存した配置を削除しますか？"))
                     void run(async () => {
                       await api("/api/repos/" + r.repo, "DELETE");
+                      clearRepositoryCache(r.repo);
                       clearRepositoryStorage(r.repo);
                       choose(
                         r.repo === selected?.repo ? null : requested,
@@ -336,6 +339,7 @@ export function Workspace() {
       {selected && (
         <App
           key={selected.repo}
+          repo={selected.repo}
           repoSelect={repoSelect}
           repoManage={repoManage}
         />
