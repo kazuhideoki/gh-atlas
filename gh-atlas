@@ -82,6 +82,29 @@ try {
     );
     if (agent === "codex")
       console.log("Codex の /hooks で登録内容を確認し、信頼してください。");
+  } else if (
+    command === "uninstall" ||
+    (["hook", "skill"].includes(command) && arg === "uninstall")
+  ) {
+    if (extra.length || (command === "uninstall" && arg))
+      throw Error("引数を確認してください。");
+    const { registrationTarget, uninstallHook } =
+      await import("./scripts/install-hook.mjs");
+    const { agent, scope } = values;
+    const path = registrationTarget(agent, scope);
+    if (command !== "skill") {
+      const changed = uninstallHook(path, agent);
+      console.log(
+        (changed ? "Hook を解除しました: " : "解除対象の Hook はありません: ") +
+          path,
+      );
+    }
+    if (command !== "hook") {
+      const { uninstallSkill } = await import("./scripts/uninstall-skill.mjs");
+      const removed = uninstallSkill(agent, scope);
+      for (const dir of removed) console.log("Skill を解除しました: " + dir);
+      if (!removed.length) console.log("解除対象の Skill はありません。");
+    }
   } else if (command === "start" || (command === "hook" && !arg)) {
     let prompt;
     if (command === "hook") {
@@ -124,7 +147,7 @@ try {
     if (command === "hook") console.log("{}");
   } else
     throw Error(
-      "Usage: gh atlas serve | hook [--antigravity] | start NUMBER [--repo owner/name] | {setup|hook install} --agent AGENT --scope SCOPE",
+      "Usage: gh atlas serve | hook [--antigravity] | start NUMBER [--repo owner/name] | {setup|uninstall|hook install|hook uninstall|skill uninstall} --agent AGENT --scope SCOPE",
     );
 } catch (error) {
   if (command === "hook" && !arg) {

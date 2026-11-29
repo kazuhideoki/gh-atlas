@@ -56,15 +56,23 @@ function eventList(group, event) {
     throw Error(event + " は配列で指定してください。");
   return group[event];
 }
+function hookCommand(agent) {
+  return agent === "antigravity"
+    ? "gh atlas hook --antigravity"
+    : "gh atlas hook";
+}
+function matchesHook(hook, agent) {
+  return hook?.type === "command" && hook.command === hookCommand(agent);
+}
 function mergeHook(config, agent) {
   object(config);
   const ant = agent === "antigravity";
   const hook = {
     type: "command",
-    command: ant ? "gh atlas hook --antigravity" : "gh atlas hook",
+    command: hookCommand(agent),
     timeout: 120,
   };
-  const matches = (h) => h?.type === hook.type && h.command === hook.command;
+  const matches = (h) => matchesHook(h, agent);
   if (ant) {
     if (
       Object.values(config).some(
@@ -93,8 +101,49 @@ function mergeHook(config, agent) {
   return true;
 }
 
-export function installHook(path, agent) {
-  mkdirSync(dirname(path), { recursive: true });
+function removeHook(config, agent) {
+  object(config);
+  if (agent === "antigravity") {
+    let changed = false;
+    for (const [name, group] of Object.entries(config)) {
+      if (!Array.isArray(group?.PreInvocation)) continue;
+      const remaining = group.PreInvocation.filter(
+        (hook) => !matchesHook(hook, agent),
+      );
+      if (remaining.length === group.PreInvocation.length) continue;
+      changed = true;
+      if (remaining.length || name !== "gh-atlas")
+        group.PreInvocation = remaining;
+      else {
+        delete group.PreInvocation;
+        if (!Object.keys(group).length) delete config[name];
+      }
+    }
+    return changed;
+  }
+
+  if (!Object.hasOwn(config, "hooks")) return false;
+  const hooks = object(config.hooks);
+  if (!Object.hasOwn(hooks, "UserPromptSubmit")) return false;
+  const entries = eventList(hooks, "UserPromptSubmit");
+  let changed = false;
+  const remaining = entries.filter((group) => {
+    if (group?.matcher || !Array.isArray(group?.hooks)) return true;
+    const commands = group.hooks.filter((hook) => !matchesHook(hook, agent));
+    if (commands.length === group.hooks.length) return true;
+    changed = true;
+    group.hooks = commands;
+    return commands.length > 0 || Object.keys(group).length > 1;
+  });
+  if (changed) {
+    if (remaining.length) hooks.UserPromptSubmit = remaining;
+    else delete hooks.UserPromptSubmit;
+    if (!Object.keys(hooks).length) delete config.hooks;
+  }
+  return changed;
+}
+
+function updateHook(path, update) {
   const existing = lstatSync(path, { throwIfNoEntry: false });
   if (existing?.isSymbolicLink()) path = realpathSync(path);
   const lock = path + ".gh-atlas.lock";
@@ -103,7 +152,7 @@ export function installHook(path, agent) {
   try {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     const config = stat ? JSON.parse(readFileSync(path, "utf8")) : {};
-    if (!mergeHook(config, agent)) return false;
+    if (!update(config)) return false;
     writeFileSync(temp, JSON.stringify(config, null, 2) + "\n", {
       flag: "wx",
       mode: stat?.mode ?? 0o600,
@@ -114,4 +163,14 @@ export function installHook(path, agent) {
     rmSync(temp, { force: true });
     rmSync(lock);
   }
+}
+
+export function installHook(path, agent) {
+  mkdirSync(dirname(path), { recursive: true });
+  return updateHook(path, (config) => mergeHook(config, agent));
+}
+
+export function uninstallHook(path, agent) {
+  if (!lstatSync(path, { throwIfNoEntry: false })) return false;
+  return updateHook(path, (config) => removeHook(config, agent));
 }

@@ -717,7 +717,9 @@ export default function PullRequests({
               }}
             >
               <TerminalIcon size={16} aria-hidden="true" />
-              <span className="menu-action-label">Skill・Hook の登録</span>
+              <span className="menu-action-label">
+                Skill・Hook の登録・解除
+              </span>
             </button>
           )}
           <details className="other-statuses pr-menu-shortcuts">
