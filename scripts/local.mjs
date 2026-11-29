@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, statSync } from "node:fs";
 import { resolve, extname, sep, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -61,8 +61,9 @@ const DB = {
   batch(items) {
     sqlite.exec("BEGIN");
     try {
-      for (const item of items) item.run();
+      const results = items.map((item) => item.run());
       sqlite.exec("COMMIT");
+      return results;
     } catch (e) {
       sqlite.exec("ROLLBACK");
       throw e;
@@ -143,6 +144,13 @@ createServer(async (req, res) => {
       return;
     }
     const url = new URL(req.url, origin);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     if (url.pathname.startsWith("/api/")) {
       // Canceling a bounded body read must leave the socket open for the response.
       const body = ["GET", "HEAD"].includes(req.method)
@@ -169,9 +177,13 @@ createServer(async (req, res) => {
       res.end(Buffer.from(await result.arrayBuffer()));
       return;
     }
-    let path = resolve(root, "." + decodeURIComponent(url.pathname));
+    let path = resolve(root, "." + pathname);
     if (path === root) path = join(root, "index.html");
-    if (!path.startsWith(root + sep) || !existsSync(path)) {
+    if (
+      !path.startsWith(root + sep) ||
+      path.includes("\0") ||
+      !statSync(path, { throwIfNoEntry: false })?.isFile()
+    ) {
       res.writeHead(404).end();
       return;
     }

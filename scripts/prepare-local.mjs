@@ -25,13 +25,14 @@ export function prepareLocal(dir) {
     writeFileSync(stamp, dependencies);
   }
   for (const folder of ["src", "lib"]) {
-    for (const file of readdirSync(join(dir, folder), {
+    const files = readdirSync(join(dir, folder), {
       recursive: true,
       withFileTypes: true,
-    })) {
-      if (file.isFile())
-        include(relative(dir, join(file.parentPath, file.name)));
-    }
+    })
+      .filter((file) => file.isFile())
+      .map((file) => relative(dir, join(file.parentPath, file.name)))
+      .sort();
+    for (const file of files) include(file);
   }
   include("worker/content-policy.js");
   include("index.html");
