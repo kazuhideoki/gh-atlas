@@ -11,6 +11,7 @@ import {
 } from "../worker/api.js";
 import { githubRequest, GitHubError } from "../worker/github.js";
 import { renameIssue } from "../lib/issue-title.mjs";
+import { setIssueStarted } from "../lib/issue-started.mjs";
 
 const req = (path = "snapshot", options = {}) =>
   new Request(`https://map.test/api/${path}`, options);
@@ -38,6 +39,34 @@ test("GitHub deadline errors are classified during fetch and body reads", async 
       {
         code: "timeout",
       },
+    );
+  }
+});
+
+test("started label removal accepts a raced 404 only after readback confirms removal", async () => {
+  const repo = "example/project";
+  const label = { name: "atlas:started" };
+  for (const [deleteStatus, verified, error] of [
+    [404, { state: "open", labels: [] }, null],
+    [404, { state: "open", labels: [label] }, /Could not verify/],
+    [404, { state: "closed", labels: [] }, /Could not verify/],
+    [403, null, { status: 403 }],
+  ]) {
+    const calls = [];
+    const request = githubRequest("fake", repo, true, async (_url, init) => {
+      calls.push(init.method);
+      if (init.method === "DELETE")
+        return new Response(null, { status: deleteStatus });
+      return Response.json(
+        calls.length === 1 ? { state: "open", labels: [label] } : verified,
+      );
+    });
+    const result = setIssueStarted(request, repo, 1, false);
+    if (error) await assert.rejects(result, error);
+    else assert.deepEqual(await result, verified);
+    assert.deepEqual(
+      calls,
+      deleteStatus === 404 ? ["GET", "DELETE", "GET"] : ["GET", "DELETE"],
     );
   }
 });

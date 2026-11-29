@@ -24,6 +24,13 @@ const snapshot = () => ({
   problems: [],
 });
 const input = (action = "add") => ({ source: id(3), target: id(2), action });
+const blockedIssue = (number, repository = repo) => ({
+  number,
+  id: number + 1000,
+  state: "open",
+  labels: [],
+  html_url: `https://github.com/${repository}/issues/${number}`,
+});
 
 /** 自己依存・重複・循環・境界・未取得の前提は書き込まず、解除は一つの元ペアだけを対象とする。 */
 test("dependency validation preserves direction and rejects unsafe edges", () => {
@@ -191,4 +198,83 @@ test("hosted edits verify live prerequisite chains before writing", async () => 
     if (scenario === "failure")
       assert.match((await response.json()).error, /保存はしていません/);
   }
+});
+
+test(
+  "live cycle detection stops before another page or batch, even with a pending sibling",
+  { timeout: 2000 },
+  async () => {
+    const sibling = Promise.withResolvers();
+    const fullPage = Array.from({ length: 100 }, (_, i) =>
+      blockedIssue(i + 100),
+    );
+    const calls = [];
+    const request = async (path, _body, method) => {
+      calls.push({ path, method });
+      const number = Number(path.match(/issues\/(\d+)/)[1]);
+      if (number === 2)
+        return Array.from({ length: 7 }, (_, i) =>
+          blockedIssue(11 + i, "other/repo"),
+        );
+      if (number === 11)
+        return [blockedIssue(3, "EXAMPLE/Project"), ...fullPage.slice(1)];
+      if (number === 12) return sibling.promise;
+      if (number === 13) return fullPage;
+      return [];
+    };
+    try {
+      await assert.rejects(
+        editDependency(snapshot(), input(), request),
+        /循環/,
+      );
+    } finally {
+      sibling.resolve(fullPage);
+    }
+    await new Promise(setImmediate);
+    assert.ok(
+      calls.some(({ path }) => path.includes("/other/repo/issues/12/")),
+    );
+    assert.ok(
+      calls.every(
+        ({ path, method }) =>
+          !method &&
+          path.includes("blocked_by") &&
+          path.endsWith("&page=1") &&
+          !/issues\/(?:16|17)\//.test(path),
+      ),
+    );
+  },
+);
+
+test("acyclic traversal keeps five reads in flight at most and visits shared prerequisites once", async () => {
+  let active = 0;
+  let peak = 0;
+  let sharedReads = 0;
+  let added = false;
+  const request = async (path, _body, method) => {
+    const number = Number(path.match(/issues\/(\d+)/)[1]);
+    if (method) {
+      added = true;
+      return;
+    }
+    if (!path.includes("blocked_by")) return blockedIssue(number);
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(setImmediate);
+    active--;
+    if (number === 3) return added ? [blockedIssue(2)] : [];
+    if (number === 2)
+      return Array.from({ length: 9 }, (_, i) => blockedIssue(11 + i));
+    if (number === 50) {
+      sharedReads++;
+      return [];
+    }
+    return [blockedIssue(50)];
+  };
+  const result = await editDependency(snapshot(), input(), request);
+  assert.equal(peak, 5);
+  assert.equal(sharedReads, 1);
+  assert.ok(
+    result.dependencies.some((p) => p.source === id(3) && p.target === id(2)),
+  );
 });

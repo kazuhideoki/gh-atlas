@@ -6,7 +6,10 @@ import {
   dependencyTooltip,
 } from "../lib/dependency-notes.mjs";
 import { normalizeIssue } from "../lib/github.mjs";
-import { editDependency } from "../lib/dependency-edit.mjs";
+import {
+  applyDemoDependency,
+  editDependency,
+} from "../lib/dependency-edit.mjs";
 import { githubRequest } from "../worker/github.js";
 
 const repo = "example/project";
@@ -151,6 +154,37 @@ const input = (reason, expectedReason = null) => ({
   expectedReason,
 });
 
+test("removing the final reason removes its block and preserves surrounding Markdown", () => {
+  const block = writeDependencyNote("", repo, id(1), reason);
+  const emptyBlock = block.replace("- #1: " + reason, "");
+  const trailing = "末尾の文章";
+  for (const [body, expected] of [
+    [block, ""],
+    [emptyBlock, ""],
+    [outside + "\n\n" + block, outside],
+    [block + "\n\n" + trailing, trailing],
+    ["前文\n\n" + block + "\n" + trailing, "前文\n\n" + trailing],
+    [outside + "\n\n" + block + "\n\n" + trailing, outside + "\n\n" + trailing],
+  ]) {
+    for (const eol of ["\n", "\r\n"])
+      assert.equal(
+        writeDependencyNote(body.replaceAll("\n", eol), repo, id(1), " \r\n "),
+        expected.replaceAll("\n", eol),
+      );
+  }
+});
+
+test("demo saves normalize pasted line endings before checking the length", () => {
+  const { snapshot } = fixture();
+  const firstLine = "あ".repeat(498);
+  const pasted = firstLine + "\r\nい";
+  const saved = applyDemoDependency(snapshot, input(pasted));
+  assert.equal(saved.issues[1].dependencyNotes[id(1)], firstLine + "\nい");
+  const removed = applyDemoDependency(saved, input("", pasted));
+  assert.deepEqual(removed.issues[1].dependencyNotes, {});
+  assert.throws(() => applyDemoDependency(snapshot, input("あ\rい")));
+});
+
 /** 実アダプターを通じた本文PATCHと再取得で追加・編集・削除を確認し、権限範囲を保つ。 */
 test("reason saves patch only the issue body and survive a fresh read", async () => {
   const { raw, snapshot } = fixture();
@@ -173,7 +207,8 @@ test("reason saves patch only the issue body and survive a fresh read", async ()
     },
   );
   const multiline = reason + "\n調査は先行できる。";
-  let next = await editDependency(snapshot, input(multiline), request);
+  const pasted = multiline.replaceAll("\n", "\r\n");
+  let next = await editDependency(snapshot, input(pasted), request);
   assert.equal(next.issues[1].dependencyNotes[id(1)], multiline);
   next = await editDependency(next, input("新しい理由", multiline), request);
   assert.equal(
@@ -184,6 +219,11 @@ test("reason saves patch only the issue body and survive a fresh read", async ()
   assert.deepEqual(next.issues[1].dependencyNotes, { [id(3)]: "別の依存理由" });
   assert.ok(stored.startsWith(outside));
   assert.equal(writes, 3);
+  stored = writeDependencyNote(outside, repo, id(1), multiline);
+  next = await editDependency(next, input("", pasted), request);
+  assert.deepEqual(next.issues[1].dependencyNotes, {});
+  assert.equal(stored, outside);
+  assert.equal(writes, 4);
   await assert.rejects(
     request("/repos/other/repo/issues/2", { body: stored }, "PATCH"),
   );

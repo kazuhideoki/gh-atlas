@@ -18,7 +18,11 @@ import {
 } from "../lib/dependency-edit.mjs";
 import { LayoutStore, layoutApi } from "../lib/layout.mjs";
 import { collect, normalizeIssue } from "../lib/github.mjs";
-import { githubRequest, GitHubError } from "./github.js";
+import {
+  githubReconciliationRequest,
+  githubRequest,
+  GitHubError,
+} from "./github.js";
 import { json } from "./http.js";
 import {
   createPullRequestService,
@@ -474,7 +478,11 @@ export function handleApi(request, env, ctx, repo, token, writable) {
     repo,
     store: new SnapshotStore(env.DB, repo),
     pullRequests: token
-      ? createPullRequestService(githubRequest(token, repo, writable), repo)
+      ? createPullRequestService(
+          githubRequest(token, repo, writable),
+          repo,
+          () => githubReconciliationRequest(token, repo),
+        )
       : undefined,
     changeDependency: writable
       ? (snapshot, input) =>
