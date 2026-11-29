@@ -21,8 +21,6 @@ export default function MapToolbar({
   state,
   sending,
   refreshError,
-  refreshDisabled,
-  refreshWait,
   refresh,
   searchRef,
   onJump,
@@ -176,9 +174,7 @@ export default function MapToolbar({
           failure={failure}
           incomplete={incomplete}
           message={message}
-          wait={refreshWait}
           refresh={refresh}
-          disabled={refreshDisabled}
         />
         {repoManage && (
           <button

@@ -19,9 +19,15 @@ import {
   DependencyConnection,
   DependencyGuide,
 } from "./DependencyConnection.jsx";
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  ReactFlow,
+  useState,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useCallback,
+  useRef,
+} from "react";
+import {
   ReactFlowProvider,
   BaseEdge,
   Background,
@@ -32,6 +38,7 @@ import {
   MarkerType,
   useReactFlow,
 } from "@xyflow/react";
+import MapFlow from "./MapFlow.jsx";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -525,17 +532,6 @@ function MapApp({ repoSelect, repoManage }) {
   const [refreshSending, setRefreshSending] = useState(false);
   const refreshPending = useRef(false);
   const [refreshError, setRefreshError] = useState(null);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!state.hosted) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [state.hosted]);
-  const refreshWait = state.hosted
-    ? Math.max(0, Math.ceil(((state.refreshAvailableAt || 0) - now) / 1000))
-    : 0;
-  const refreshDisabled =
-    state.working || state.closing || refreshSending || refreshWait > 0;
   const selectChanged = useCallback((changes, type) => {
     const picked = changes.find(
       (c) => c.type === "select" && c.selected && !c.id.startsWith("__"),
@@ -610,7 +606,6 @@ function MapApp({ repoSelect, repoManage }) {
         if (revision !== snapshotRevision.current) return 500;
         if (alive) {
           setState(s);
-          setNow(Date.now());
           setRefreshError((error) =>
             s.working || Date.parse(s.snapshot?.fetchedAt) >= error?.at
               ? null
@@ -1252,12 +1247,7 @@ function MapApp({ repoSelect, repoManage }) {
     setKeyboardDialog(false);
     requestAnimationFrame(focusMap);
   }
-  useEffect(() => {
-    // 再読み込み直後は body にフォーカスがあり、app 内にはイベントが届かない。
-    window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
-  });
-  function keyboard(event) {
+  const keyboard = useEffectEvent((event) => {
     if (
       event.defaultPrevented ||
       event.isComposing ||
@@ -1387,9 +1377,20 @@ function MapApp({ repoSelect, repoManage }) {
       event.preventDefault();
       inspectorRef.current?.focus();
     }
-  }
+  });
+  useEffect(() => {
+    // 再読み込み直後は body にフォーカスがあり、app 内にはイベントが届かない。
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, []);
   async function refresh() {
-    if (refreshPending.current || refreshDisabled) return;
+    if (
+      refreshPending.current ||
+      state.working ||
+      state.closing ||
+      (state.hosted && state.refreshAvailableAt > Date.now())
+    )
+      return;
     refreshPending.current = true;
     setRefreshSending(true);
     setRefreshError(null);
@@ -1452,8 +1453,6 @@ function MapApp({ repoSelect, repoManage }) {
           state={state}
           sending={refreshSending}
           refreshError={refreshError?.message}
-          refreshDisabled={refreshDisabled}
-          refreshWait={refreshWait}
           refresh={refresh}
           searchRef={searchRef}
           onJump={jump}
@@ -1523,7 +1522,7 @@ function MapApp({ repoSelect, repoManage }) {
             aria-label="課題マップ。矢印またはControl F B N Pで移動"
           >
             {snapshot && loaded ? (
-              <ReactFlow
+              <MapFlow
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
@@ -1553,19 +1552,18 @@ function MapApp({ repoSelect, repoManage }) {
                   setHoveredRelation(null);
                   if (!n.parentId) layoutSync.dragStart();
                 }}
-                onNodeDragStop={(_, n) => {
-                  if (!n.parentId)
-                    layoutSync.save({
-                      ...view.positions,
-                      [n.id]: n.position,
-                    });
-                }}
-                onNodeDrag={(_, n) => {
-                  if (!n.parentId)
-                    setView((v) => ({
-                      ...v,
-                      positions: { ...v.positions, [n.id]: n.position },
-                    }));
+                onNodeDragStop={(_, n, dragged) => {
+                  if (n.parentId) return;
+                  const positions = {
+                    ...view.positions,
+                    ...Object.fromEntries(
+                      dragged
+                        .filter((node) => !node.parentId)
+                        .map((node) => [node.id, node.position]),
+                    ),
+                  };
+                  set({ positions, viewport: flow.getViewport() });
+                  layoutSync.save(positions);
                 }}
                 deleteKeyCode={null}
                 onEdgeMouseEnter={(_, e) =>
@@ -1606,7 +1604,16 @@ function MapApp({ repoSelect, repoManage }) {
                 }}
                 onEdgesChange={(changes) => selectChanged(changes, "edge")}
                 onNodesChange={(changes) => selectChanged(changes, "issue")}
-                onMoveEnd={(_, viewport) => set({ viewport })}
+                onMoveEnd={(_, viewport) => {
+                  if (flow.getNodes().some((node) => node.dragging)) return;
+                  setView((v) =>
+                    v.viewport?.x === viewport.x &&
+                    v.viewport.y === viewport.y &&
+                    v.viewport.zoom === viewport.zoom
+                      ? v
+                      : { ...v, viewport },
+                  );
+                }}
                 onInit={(instance) => {
                   if (view.viewport) instance.setViewport(view.viewport);
                   else if (window.matchMedia("(max-width: 760px)").matches) {
@@ -1641,7 +1648,7 @@ function MapApp({ repoSelect, repoManage }) {
                         : "#ccd5e1"
                   }
                 />
-              </ReactFlow>
+              </MapFlow>
             ) : (
               <div className="empty">
                 <RepoIcon size={32} />

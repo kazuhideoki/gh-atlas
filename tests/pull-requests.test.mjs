@@ -326,10 +326,52 @@ test("PR actions retain newly discovered PRs in cached history without duplicate
   assert.deepEqual(snapshot, before);
 });
 
+test("PR mutations compact old and new snapshot entries to the map schema", async () => {
+  const { service } = fixture();
+  const { pr } = await service.read(202);
+  const snapshot = demo();
+  const staleDetail = { body: "old body", bodyText: "old text", reviews: [] };
+  snapshot.prs = snapshot.prs.map((p) => ({ ...p, ...staleDetail }));
+  const next = applyMergedPullRequest(snapshot, { ...pr, status: "closed" });
+  const closed = next.prs.find(
+    (p) => p.status === "closed" && p.repo === pr.repo,
+  );
+  assert.deepEqual(closed, {
+    id: pr.id,
+    number: pr.number,
+    repo: pr.repo,
+    title: pr.title,
+    url: pr.url,
+    updatedAt: pr.updatedAt,
+    author: pr.author,
+    headSha: head,
+    baseSha: base,
+    creationSource: null,
+    automationSources: [],
+    automationKnown: true,
+    primary: { status: "none" },
+    status: "closed",
+    closes: [],
+    closesKnown: true,
+  });
+  const replaced = applyMergedPullRequest(next, { ...pr, status: "draft" });
+  assert.ok(
+    replaced.prs.every(
+      (p) => !("body" in p || "bodyText" in p || "reviews" in p),
+    ),
+  );
+  assert.equal(replaced.prs.length, next.prs.length);
+});
+
 test("Sites preserves confirmed PR results when releasing the shared lease fails", async () => {
   for (const failSave of [false, true]) {
     let current = demo();
-    const closed = { ...current.prs[0], status: "closed" };
+    const closed = {
+      ...current.prs[0],
+      status: "closed",
+      body: "## PR本文",
+      reviews: [{ body: "レビュー本文" }],
+    };
     const api = createApi({
       repo: "example/project",
       pullRequests: { close: async () => ({ pr: closed }) },
@@ -357,8 +399,16 @@ test("Sites preserves confirmed PR results when releasing the shared lease fails
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.pr.status, "closed");
+    assert.equal(result.pr.body, closed.body);
+    assert.deepEqual(result.pr.reviews, closed.reviews);
     assert.match(result.warning, /操作は完了.*終了を確認/);
     if (failSave) assert.match(result.warning, /表示用の保存に失敗/);
+    else {
+      const persisted = current.prs.find((p) => p.id === closed.id);
+      assert.equal(persisted.status, "closed");
+      assert.equal(Object.hasOwn(persisted, "body"), false);
+      assert.equal(Object.hasOwn(persisted, "reviews"), false);
+    }
   }
 });
 
@@ -396,10 +446,10 @@ test("Reopened PRs in a newer active list take precedence over retained Closed d
   );
 });
 
-test("list and detail preserve Markdown source instead of flattened bodyText", async () => {
+test("only PR detail queries and returns Markdown bodies", async () => {
   const body = "## 概要\n\n- **修正内容**\n\n```sh\nnpm test\n```";
   const review = "### 確認\n\n- `code` を確認";
-  const { service } = fixture({
+  const { service, queries } = fixture({
     body,
     bodyText: "概要 修正内容 npm test",
     reviews: {
@@ -409,8 +459,12 @@ test("list and detail preserve Markdown source instead of flattened bodyText", a
       pageInfo: { hasPreviousPage: false },
     },
   });
-  assert.equal((await service.list()).prs[0].body, body);
+  const summary = await service.list();
+  assert.doesNotMatch(queries[0].query, /\bbody(?:Text)?\b/);
+  assert.equal(Object.hasOwn(summary.prs[0], "body"), false);
   const detail = await service.read(202);
+  assert.match(queries[1].query, /\bbody\b/);
+  assert.doesNotMatch(queries[1].query, /\bbodyText\b/);
   assert.equal(detail.pr.body, body);
   assert.equal(detail.pr.reviews[0].body, review);
 });
