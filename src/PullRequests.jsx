@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
   GearIcon,
+  TerminalIcon,
   GitPullRequestIcon,
   GitPullRequestDraftIcon,
   GitPullRequestClosedIcon,
@@ -698,7 +699,8 @@ export default function PullRequests({
                 repoManage.openRegistration();
               }}
             >
-              Skill・Hook の登録
+              <TerminalIcon size={16} aria-hidden="true" />
+              <span className="menu-action-label">Skill・Hook の登録</span>
             </button>
           )}
           <details className="other-statuses pr-menu-shortcuts">

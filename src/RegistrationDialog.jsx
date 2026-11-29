@@ -29,7 +29,7 @@ function Choice({ label, options, value, change }) {
   );
 }
 
-function Command({ command }) {
+function Command({ command, primary = false }) {
   const [feedback, setFeedback] = useState("");
   async function copy() {
     try {
@@ -42,7 +42,11 @@ function Command({ command }) {
   return (
     <div className="registration-command">
       <code>{command}</code>
-      <button type="button" onClick={copy}>
+      <button
+        type="button"
+        className={primary ? "primary" : undefined}
+        onClick={copy}
+      >
         コピー
       </button>
       <small role="status">{feedback}</small>
@@ -109,9 +113,9 @@ export function RegistrationDialog({ close }) {
           ? "この端末のすべてのリポジトリで使えます。"
           : "登録したいリポジトリの作業ディレクトリで実行してください。"}
       </p>
-      <Command key={args} command={`gh atlas setup ${args}`} />
+      <Command primary key={args} command={`gh atlas setup ${args}`} />
       <details>
-        <summary>初回の準備・個別に登録する方法</summary>
+        <summary>初回の準備・更新・個別に登録する方法</summary>
         <p>
           Node.js 22.13以降と gh skill install に対応するGitHub CLIを用意し、gh
           auth login
