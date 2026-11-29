@@ -1,3 +1,4 @@
+import { readJsonBody } from "../lib/json-body.mjs";
 import { json } from "./http.js";
 import { readSession, sessionCookie, sessionMaxAge } from "./session-cookie.js";
 
@@ -67,7 +68,8 @@ export async function logout(request, env) {
 }
 
 export async function exchange(request, env) {
-  const { code, verifier } = (await request.json().catch(() => null)) ?? {};
+  const { code, verifier } =
+    (await readJsonBody(request, 4096, { requireJson: true })) ?? {};
   if (
     typeof code !== "string" ||
     !code ||

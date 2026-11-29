@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { normalizeRepo, validRepo } from "./lib/repo.mjs";
 import { skillInstallArgs } from "./lib/skill-install.mjs";
 import { setIssueStarted } from "./lib/issue-started.mjs";
 const {
@@ -29,19 +30,19 @@ function repoName() {
         "",
       )
       .replace(/\.git$/, "");
-  if (!/^[\w-]+\/[\w.-]+$/.test(remote) || /\/\.{1,2}$/.test(remote))
-    throw Error("Expected a GitHub owner/repo");
-  return remote;
+  const repo = normalizeRepo(remote);
+  if (!repo) throw Error("Expected a GitHub owner/repo");
+  return repo;
 }
 function targets(prompt, repo) {
   let line = prompt.split(/\r?\n/, 1)[0].trimStart();
   const numbers = new Set();
   while (line) {
     const m = line.match(
-      /^(?:Issue\s+#?|#|(?:gh-atlas|task-map):\s+([\w.-]+\/[\w.-]+)#)(\d+)(?![\w.])/i,
+      /^(?:Issue\s+#?|#|(?:gh-atlas|task-map):\s+([^\s#]+)#)(\d+)(?![\w.])/i,
     );
     if (!m) break;
-    if (m[1] && m[1].toLowerCase() !== repo.toLowerCase())
+    if (m[1] && (!validRepo(m[1]) || m[1].toLowerCase() !== repo.toLowerCase()))
       throw Error("指定されたリポジトリと checkout が異なります");
     const n = Number(m[2]);
     if (!Number.isSafeInteger(n) || n < 1) throw Error("Invalid Issue number");
@@ -94,7 +95,7 @@ try {
         : "#" + arg;
     if (
       typeof prompt === "string" &&
-      /^(?:Issue\s+#?\d|#\d|(?:gh-atlas|task-map):\s+[\w.-]+\/)/i.test(
+      /^(?:Issue\s+#?\d|#\d|(?:gh-atlas|task-map):\s+[^\s#]+\/)/i.test(
         prompt.trimStart(),
       )
     ) {

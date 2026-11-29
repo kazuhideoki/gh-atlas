@@ -1,11 +1,13 @@
 // Local preview uses the same repository routes, GitHub adapter and migrations.
 import { createServer } from "node:http";
+import { Readable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { readFileSync, mkdirSync, existsSync } from "node:fs";
 import { resolve, extname, sep, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { normalizeRepo } from "../lib/repo.mjs";
 import { route } from "../worker/router.js";
 import { securityHeaders } from "../worker/content-policy.js";
 import { json, rejectsOrigin, sessionRequired } from "../worker/http.js";
@@ -14,7 +16,9 @@ import {
   sessionCookie,
   sessionMaxAge,
 } from "../worker/session-cookie.js";
-const repo = process.argv[2];
+let repo = normalizeRepo(process.argv[2]);
+if (process.argv[2] !== undefined && !repo)
+  throw Error("Expected a GitHub owner/repo");
 const root = resolve(import.meta.dirname, "../dist/client");
 const directory = join(
   process.env.XDG_STATE_HOME || join(homedir(), ".local/state"),
@@ -75,15 +79,23 @@ const port = Number(process.env.PORT || 4310),
 // HTTP loopback needs a separate host-only cookie, scoped by name to this port.
 const cookieName = "gh-atlas-local-session-" + port;
 const sessions = new Map();
-if (repo && /^[\w-]+\/[\w.-]+$/.test(repo)) {
-  const info = JSON.parse(
-    execFileSync("gh", ["api", "--hostname", "github.com", "repos/" + repo], {
-      encoding: "utf8",
+if (repo) {
+  const registration = await route(
+    new Request(origin + "/api/repos", {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ repo }),
     }),
+    { DB },
+    {},
+    token,
   );
-  DB.prepare("INSERT OR IGNORE INTO atlas_repos(repo,github_id) VALUES(?,?)")
-    .bind(info.full_name, info.id)
-    .run();
+  const result = await registration.json();
+  if (registration.ok) repo = result.repo;
+  else {
+    console.error(result.error);
+    repo = null;
+  }
 }
 async function localApi(request) {
   if (rejectsOrigin(request)) return json({ error: "Origin rejected" }, 403);
@@ -132,14 +144,27 @@ createServer(async (req, res) => {
     }
     const url = new URL(req.url, origin);
     if (url.pathname.startsWith("/api/")) {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
+      // Canceling a bounded body read must leave the socket open for the response.
+      const body = ["GET", "HEAD"].includes(req.method)
+        ? null
+        : Readable.toWeb(
+            Readable.from(req.iterator({ destroyOnReturn: false }), {
+              objectMode: false,
+            }),
+            { strategy: { highWaterMark: 1 } },
+          );
       const request = new Request(url, {
         method: req.method,
         headers: req.headers,
-        ...(chunks.length ? { body: Buffer.concat(chunks) } : {}),
+        ...(body ? { body, duplex: "half" } : {}),
       });
-      const result = await localApi(request);
+      let result;
+      try {
+        result = await localApi(request);
+      } finally {
+        if (body && !body.locked) void body.cancel().catch(() => {});
+        req.resume();
+      }
       res.writeHead(result.status, Object.fromEntries(result.headers));
       res.end(Buffer.from(await result.arrayBuffer()));
       return;

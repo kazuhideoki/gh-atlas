@@ -642,3 +642,165 @@ test("GitHub write adapter only permits completing fixed-repository issues", asy
     await assert.rejects(request(path, body, "PATCH"), { code: "request" });
   assert.equal(calls.length, 2);
 });
+
+test("confirmed issue and dependency writes survive snapshot and lease storage failures", async () => {
+  const repo = "example/project";
+  const issue = { id: "one", number: 1, repo, state: "open", title: "old" };
+  const snapshot = {
+    repo,
+    issues: [issue, { ...issue, id: "two", number: 2 }],
+    dependencies: [],
+  };
+  const dependency = { source: "one", target: "two" };
+  for (const { action, path, input, handler, confirmed, verify } of [
+    {
+      action: "title",
+      path: "issues/1/title",
+      input: { expectedTitle: "old", title: "new" },
+      handler: "changeTitle",
+      confirmed: "new",
+      verify: (next) => assert.equal(next.issues[0].title, "new"),
+    },
+    {
+      action: "started",
+      path: "issues/1/started",
+      input: { started: true },
+      handler: "changeStarted",
+      confirmed: {
+        number: 1,
+        state: "open",
+        labels: [{ name: "atlas:started" }],
+      },
+      verify: (next) => assert.equal(next.issues[0].status, "started"),
+    },
+    {
+      action: "close",
+      path: "issues/1/close",
+      input: { comment: "" },
+      handler: "closeIssue",
+      confirmed: { state: "closed", state_reason: "completed" },
+      verify: (next) => assert.equal(next.issues[0].status, "completed"),
+    },
+    {
+      action: "dependency",
+      path: "dependencies",
+      input: { ...dependency, action: "add" },
+      handler: "changeDependency",
+      confirmed: { ...snapshot, dependencies: [dependency] },
+      verify: (next) => assert.deepEqual(next.dependencies, [dependency]),
+    },
+  ]) {
+    for (const failed of ["publish", "finish"]) {
+      const store = memoryStore(snapshot);
+      const calls = [];
+      for (const operation of ["acquireWrite", "publish", "finish"]) {
+        const original = store[operation];
+        store[operation] = async (...args) => {
+          calls.push(operation);
+          if (operation === failed) throw Error("D1 unavailable");
+          return original(...args);
+        };
+      }
+      const api = createApi({
+        repo,
+        store,
+        [handler]: async () => {
+          calls.push("github");
+          return confirmed;
+        },
+      });
+      const response = await api(
+        req(path, {
+          method: "POST",
+          headers: { "x-task-map": action },
+          body: JSON.stringify(input),
+        }),
+      );
+      assert.equal(response.status, 200, `${action}: ${failed}`);
+      const result = await response.json();
+      verify(result.snapshot);
+      assert.match(
+        result.warning,
+        failed === "publish" ? /保存に失敗/ : /終了を確認できません/,
+      );
+      assert.deepEqual(calls, ["acquireWrite", "github", "publish", "finish"]);
+      if (failed === "finish")
+        verify(JSON.parse((await store.read()).snapshot));
+    }
+  }
+});
+
+test("issue writes limit streamed bytes before acquiring a lease", async () => {
+  const repo = "example/project";
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(new TextEncoder().encode("海".repeat(1000)));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const acquireWrite = () => assert.fail("Lease acquired for an invalid body");
+  const api = createApi({
+    repo,
+    store: { acquireWrite },
+    changeStarted: () => {},
+  });
+  const response = await api(
+    req("issues/1/started", {
+      method: "POST",
+      headers: { "x-task-map": "started" },
+      body,
+      duplex: "half",
+    }),
+  );
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+});
+
+test("refresh releases its lease when the upstream throws null", async () => {
+  const store = memoryStore();
+  const waits = [];
+  const api = createApi({
+    repo: "example/project",
+    store,
+    refresh: async () => {
+      throw null;
+    },
+  });
+  assert.equal(
+    (await api(update(), { waitUntil: (promise) => waits.push(promise) }))
+      .status,
+    202,
+  );
+  await Promise.all(waits);
+  const row = await store.read();
+  assert.equal(row.lease, "");
+  assert.equal(row.error, "upstream");
+});
+
+test("failed GitHub writes retain their error when lease release fails", async () => {
+  const repo = "example/project";
+  const store = memoryStore({
+    issues: [{ id: "one", number: 1, repo, state: "open" }],
+  });
+  store.finish = async () => {
+    throw Error("D1 unavailable");
+  };
+  const api = createApi({
+    repo,
+    store,
+    closeIssue: async () => {
+      throw Error("close-after-comment");
+    },
+  });
+  const response = await api(
+    req("issues/1/close", {
+      method: "POST",
+      headers: { "x-task-map": "close" },
+    }),
+  );
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /コメントは投稿されました/);
+});

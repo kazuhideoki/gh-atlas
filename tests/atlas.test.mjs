@@ -7,6 +7,7 @@ import { githubRequest } from "../worker/github.js";
 import { SnapshotStore } from "../worker/api.js";
 import { LayoutStore } from "../lib/layout.mjs";
 import { normalizeIssue } from "../lib/github.mjs";
+import { githubIssueRef, normalizeRepo } from "../lib/repo.mjs";
 const a = "first/map",
   b = "second/map";
 test("parallel repositories isolate cached issue #1, leases and layouts", async () => {
@@ -104,5 +105,55 @@ test("first start creates the namespaced label and preserves unrelated labels", 
   assert.deepEqual(
     labels.map((l) => l.name),
     ["status:triage", "atlas:started"],
+  );
+});
+
+test("repository validation is shared by repository and issue identifiers", () => {
+  assert.equal(normalizeRepo("  Owner/Repo.Name_1  "), "Owner/Repo.Name_1");
+  assert.equal(normalizeRepo("owner/.github"), "owner/.github");
+  for (const value of [
+    null,
+    ["owner/repo"],
+    "owner/.",
+    "owner/..",
+    "../repo",
+    "owner/repo/extra",
+    "owner/%2e",
+  ]) {
+    assert.equal(normalizeRepo(value), null);
+    if (typeof value === "string")
+      assert.equal(
+        githubIssueRef(`https://github.com/${value}/issues/1`),
+        null,
+      );
+  }
+  assert.deepEqual(githubIssueRef("https://github.com/Owner/Repo/issues/1"), {
+    repo: "Owner/Repo",
+    number: 1,
+  });
+});
+
+test("GraphQL comments and ignored tokens preserve write permission checks", async () => {
+  const fetcher = () => Response.json({ data: {} });
+  const read = githubRequest("fake", a, false, fetcher);
+  const write = githubRequest("fake", a, true, fetcher);
+  const query =
+    "\uFEFF, # change PR state\r\nmutation # operation name\nTaskMapClose($input:ClosePullRequestInput!){closePullRequest(input:$input){pullRequest{id state}}}";
+  await assert.rejects(read("/graphql", { query }), { code: "read-only" });
+  await assert.rejects(
+    write("/graphql", { query: "mutation # TaskMapClose\nOther{__typename}" }),
+    { code: "request" },
+  );
+  await assert.rejects(
+    read("/graphql", {
+      query: "query Read{viewer{login}}",
+      operationName: "Read",
+    }),
+    { code: "request" },
+  );
+  assert.deepEqual(await write("/graphql", { query }), { data: {} });
+  assert.deepEqual(
+    await read("/graphql", { query: "# get viewer\n{viewer{login}}" }),
+    { data: {} },
   );
 });

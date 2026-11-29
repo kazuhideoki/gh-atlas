@@ -1,3 +1,4 @@
+import { JsonBodyError, readJsonBody } from "../lib/json-body.mjs";
 import { setIssueStarted, validStartedInput } from "../lib/issue-started.mjs";
 import {
   IssueTitleConflict,
@@ -26,6 +27,9 @@ import {
   PullRequestError,
 } from "../lib/pull-requests.mjs";
 
+const WRITE_BODY_LIMIT = 8192;
+// JSON Unicode escapes can take six bytes per character in a 60,000-unit comment.
+const CLOSE_BODY_LIMIT = 360000 + WRITE_BODY_LIMIT;
 const LEASE_MS = 90000;
 const REFRESH_LEASE_PREFIX = "refresh:";
 const WRITE_LEASE_PREFIX = "write:";
@@ -42,6 +46,24 @@ const messages = {
   upstream: "GitHubの取得に失敗しました。",
   storage: "保存領域を利用できません。",
 };
+function rejectsAction(request, action) {
+  const origin = request.headers.get("origin");
+  return (
+    request.headers.get("x-task-map") !== action ||
+    (origin && origin !== new URL(request.url).origin) ||
+    request.headers.get("sec-fetch-site") === "cross-site"
+  );
+}
+
+function patchIssue(snapshot, id, fields) {
+  return {
+    ...snapshot,
+    issues: snapshot.issues.map((issue) =>
+      issue.id === id ? { ...issue, ...fields } : issue,
+    ),
+  };
+}
+
 export class SnapshotStore {
   constructor(db, repo) {
     this.repo = repo;
@@ -123,393 +145,230 @@ export function createApi({
   now = Date.now,
   uuid = () => crypto.randomUUID(),
 }) {
-  const acquireWrite = async () => {
-    const lease = `${WRITE_LEASE_PREFIX}${uuid()}`;
-    return (await store.acquireWrite(now(), lease)) ? lease : null;
+  const readSnapshot = async () => {
+    const row = await store.read();
+    return row?.snapshot ? JSON.parse(row.snapshot) : null;
   };
-  return async (request, ctx) => {
-    const path = new URL(request.url).pathname;
-    if (path === "/api/pulls" || path.startsWith("/api/pulls/")) {
-      return pullRequestApi(request, pullRequests, async (operation) => {
-        const lease = await acquireWrite();
-        if (!lease)
-          throw new PullRequestError(
-            "更新処理中です。少し待って再実行してください。",
+  const addWarning = (result, warning) => {
+    result.warning = [result.warning, warning].filter(Boolean).join(" ");
+  };
+  const withWrite = async (
+    operation,
+    snapshotFor = (result) => result.snapshot,
+  ) => {
+    const lease = `${WRITE_LEASE_PREFIX}${uuid()}`;
+    if (!(await store.acquireWrite(now(), lease))) return null;
+    let result;
+    try {
+      result = await operation();
+      if (result instanceof Response) return result;
+      try {
+        const snapshot = await snapshotFor(result);
+        result.snapshot = snapshot;
+        if (snapshot) await store.publish(lease, snapshot);
+      } catch {
+        console.error("task-map write snapshot save failed");
+        if (!result.error)
+          addWarning(
+            result,
+            "GitHubでの操作は完了しましたが、表示用の保存に失敗しました。再取得してください。",
           );
-        let response;
-        try {
-          const result = await operation();
-          let snapshot = null,
-            warning = "";
-          try {
-            const row = await store.read();
-            snapshot = row?.snapshot
-              ? applyMergedPullRequest(JSON.parse(row.snapshot), result.pr)
-              : null;
-            if (snapshot) await store.publish(lease, snapshot);
-          } catch {
-            warning = `${result.pr.status === "merged" ? "マージ済み" : "状態変更済み"}ですが、表示用の保存に失敗しました。更新してください。`;
-          }
-          response = {
-            ...result,
-            snapshot,
-            warning: [result.warning, warning].filter(Boolean).join(" "),
-          };
-        } finally {
-          try {
-            await store.finish(lease, null, null);
-          } catch {
-            if (response)
-              response.warning = [
-                response.warning,
-                "GitHubでの操作は完了しましたが、更新処理の終了を確認できません。少し待って再取得してください。",
-              ]
-                .filter(Boolean)
-                .join(" ");
-          }
-        }
-        return response;
-      });
+      }
+      return result;
+    } finally {
+      try {
+        await store.finish(lease, null, null);
+      } catch {
+        console.error("task-map write lease release failed");
+        if (result && !(result instanceof Response) && !result.error)
+          addWarning(
+            result,
+            "GitHubでの操作は完了しましたが、更新処理の終了を確認できません。少し待って再取得してください。",
+          );
+      }
     }
-    const startedMatch = path.match(/^\/api\/issues\/([1-9]\d*)\/started$/);
-    const titleMatch = path.match(/^\/api\/issues\/([1-9]\d*)\/title$/);
-    const closeMatch = path.match(/^\/api\/issues\/([1-9]\d*)\/close$/);
+  };
+  const write = async (operation) => {
+    const result = await withWrite(operation);
+    if (result instanceof Response) return result;
+    if (!result)
+      return json(
+        { error: "更新処理中です。少し待ってから再実行してください。" },
+        409,
+      );
+    return json(result, result.error ? 502 : 200);
+  };
+  const issueActions = {
+    title: {
+      available: changeTitle,
+      unavailable: "タイトル編集は利用できません。",
+      invalid: "タイトルの入力を確認してください。",
+      validate: validIssueTitleInput,
+      update: async (snapshot, issue, input) =>
+        withIssueTitle(
+          snapshot,
+          issue.id,
+          await changeTitle(issue.number, input),
+        ),
+      failure: () =>
+        "タイトルの変更を確認できませんでした。GitHubの権限と現在のタイトルを確認してください。",
+    },
+    started: {
+      available: changeStarted,
+      unavailable: "着手状態の変更は利用できません。",
+      requiresOpen: "OpenのIssueだけ着手状態を変更できます。",
+      validate: validStartedInput,
+      update: async (snapshot, issue, input) => {
+        const result = await changeStarted(issue.number, input.started);
+        if (result.state.toLowerCase() !== "open")
+          throw new Error("Started status not confirmed");
+        const { state, status, labels } = normalizeIssue(result, repo);
+        return patchIssue(snapshot, issue.id, { state, status, labels });
+      },
+      failure: () => "着手状態を確認できませんでした。再取得してください。",
+    },
+    close: {
+      available: closeIssue,
+      unavailable: "Close操作は利用できません。",
+      requiresOpen: "OpenのIssueだけCloseできます。",
+      validate: validCloseInput,
+      update: async (snapshot, issue, input) => {
+        const result = await closeIssue(issue.number, input.comment);
+        if (result.state !== "closed" || result.state_reason !== "completed")
+          throw new Error("Close not confirmed");
+        return patchIssue(snapshot, issue.id, {
+          state: "closed",
+          status: "completed",
+        });
+      },
+      failure: closeErrorMessage,
+    },
+  };
+
+  return async (request, ctx) => {
+    const { pathname: path, searchParams } = new URL(request.url);
+    const pullRoute = path === "/api/pulls" || path.startsWith("/api/pulls/");
+    const issueMatch = path.match(
+      /^\/api\/issues\/([1-9]\d*)\/(started|title|close)$/,
+    );
     if (
+      !pullRoute &&
       path !== "/api/snapshot" &&
       path !== "/api/refresh" &&
-      !startedMatch &&
-      !titleMatch &&
-      !closeMatch &&
+      !issueMatch &&
       path !== "/api/dependencies"
     )
       return json({ error: "Not found" }, 404);
     if (
-      (path === "/api/snapshot" && request.method !== "GET") ||
-      ((path === "/api/refresh" ||
-        startedMatch ||
-        titleMatch ||
-        closeMatch ||
-        path === "/api/dependencies") &&
-        request.method !== "POST")
+      !pullRoute &&
+      request.method !== (path === "/api/snapshot" ? "GET" : "POST")
     )
       return json({ error: "Method not allowed" }, 405);
     try {
-      if (titleMatch) {
-        const origin = request.headers.get("origin");
-        if (
-          request.headers.get("x-task-map") !== "title" ||
-          (origin && origin !== new URL(request.url).origin) ||
-          request.headers.get("sec-fetch-site") === "cross-site"
-        )
+      if (pullRoute) {
+        return await pullRequestApi(
+          request,
+          pullRequests,
+          async (operation) => {
+            const result = await withWrite(operation, async ({ pr }) => {
+              const snapshot = await readSnapshot();
+              return snapshot ? applyMergedPullRequest(snapshot, pr) : null;
+            });
+            if (!result)
+              throw new PullRequestError(
+                "更新処理中です。少し待って再実行してください。",
+              );
+            return result;
+          },
+        );
+      }
+      if (issueMatch) {
+        const number = Number(issueMatch[1]);
+        const action = issueMatch[2];
+        const spec = issueActions[action];
+        if (rejectsAction(request, action))
           return json({ error: "Forbidden" }, 403);
-        if (!changeTitle)
-          return json({ error: "タイトル編集は利用できません。" }, 405);
-        const number = Number(titleMatch[1]);
+        if (!spec.available) return json({ error: spec.unavailable }, 405);
         if (!Number.isSafeInteger(number))
           return json({ error: "Invalid issue" }, 400);
-        let input;
-        try {
-          const text = await request.text();
-          if (text.length <= 8192) input = JSON.parse(text);
-        } catch {
-          // The validation below handles malformed input as well.
-        }
-        if (!validIssueTitleInput(input))
-          return json({ error: "タイトルの入力を確認してください。" }, 400);
+        const input = await readJsonBody(
+          request,
+          action === "close" ? CLOSE_BODY_LIMIT : WRITE_BODY_LIMIT,
+          {
+            empty: action === "close" ? { comment: "" } : undefined,
+          },
+        );
+        if (!spec.validate(input))
+          return json(
+            { error: spec.invalid ?? "入力を確認してください。" },
+            400,
+          );
 
-        const lease = await acquireWrite();
-        if (!lease)
-          return json(
-            { error: "更新処理中です。少し待ってから再実行してください。" },
-            409,
-          );
-        let next = null;
-        let warning = "";
-        try {
-          const row = await store.read();
-          const snapshot = row?.snapshot ? JSON.parse(row.snapshot) : null;
-          const issue = snapshot?.issues.find(
-            (i) => i.repo === repo && i.number === number && !i.boundary,
-          );
-          if (!issue)
-            return json({ error: "対象Issueが見つかりません。" }, 404);
-          const title = await changeTitle(number, input);
-          next = withIssueTitle(snapshot, issue.id, title);
-        } catch (error) {
-          if (error instanceof IssueTitleConflict)
-            return json({ error: error.message }, 409);
-          return json(
-            {
-              error:
-                "タイトルの変更を確認できませんでした。GitHubの権限と現在のタイトルを確認してください。",
-            },
-            502,
-          );
-        } finally {
+        return await write(async () => {
           try {
-            // Save the confirmed snapshot and release the lease in one update.
-            await store.finish(lease, next, null);
-          } catch {
-            warning =
-              "GitHubのタイトルは変更しましたが、マップへの保存に失敗しました。再取得してください。";
+            const snapshot = await readSnapshot();
+            const issue = snapshot?.issues.find(
+              (i) => i.repo === repo && i.number === number && !i.boundary,
+            );
+            if (!issue)
+              return json({ error: "対象Issueが見つかりません。" }, 404);
+            if (spec.requiresOpen && issue.state !== "open")
+              return json({ error: spec.requiresOpen }, 409);
+            return { snapshot: await spec.update(snapshot, issue, input) };
+          } catch (error) {
+            if (error instanceof IssueTitleConflict)
+              return json({ error: error.message }, 409);
+            return json({ error: spec.failure(error) }, 502);
           }
-        }
-        return json({ snapshot: next, warning });
+        });
       }
       if (path === "/api/dependencies") {
-        const origin = request.headers.get("origin");
-        if (
-          request.headers.get("x-task-map") !== "dependency" ||
-          (origin && origin !== new URL(request.url).origin) ||
-          request.headers.get("sec-fetch-site") === "cross-site"
-        )
+        if (rejectsAction(request, "dependency"))
           return json({ error: "Forbidden" }, 403);
         if (!changeDependency)
           return json({ error: "依存編集は利用できません。" }, 405);
-        const lease = await acquireWrite();
-        if (!lease)
-          return json(
-            { error: "更新処理中です。少し待って再実行してください。" },
-            409,
-          );
-        let snapshot, input;
-        try {
-          const reader = request.body?.getReader();
-          if (!reader) return json({ error: "入力を確認してください。" }, 400);
-          let size = 0;
-          const chunks = [];
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            size += value.length;
-            if (size > 8192) {
-              await reader.cancel();
-              return json({ error: "入力が長すぎます。" }, 400);
-            }
-            chunks.push(value);
-          }
-          const bytes = new Uint8Array(size);
-          let offset = 0;
-          for (const chunk of chunks) {
-            bytes.set(chunk, offset);
-            offset += chunk.length;
-          }
+        const input = await readJsonBody(request, WRITE_BODY_LIMIT);
+        return await write(async () => {
+          let snapshot;
           try {
-            input = JSON.parse(new TextDecoder().decode(bytes));
-          } catch {
-            return json({ error: "入力を確認してください。" }, 400);
-          }
-          const row = await store.read();
-          snapshot = row?.snapshot ? JSON.parse(row.snapshot) : null;
-          validateDependency(snapshot, input, { deferGraphCheck: true });
-          const next = await changeDependency(snapshot, input);
-          let warning = "";
-          try {
-            await store.publish(lease, next);
-          } catch {
-            warning =
-              "GitHubへの反映を確認しましたが、表示用の保存に失敗しました。更新してください。";
-          }
-          return json({ snapshot: next, warning });
-        } catch (e) {
-          if (e instanceof DependencyError)
-            return json({ error: e.message }, 409);
-          console.error(
-            "task-map dependency save",
-            e instanceof GitHubError ? e.code : "unexpected",
-            e instanceof GitHubError ? e.status || 0 : 0,
-          );
-          if (snapshot && input) {
-            snapshot = {
-              ...snapshot,
-              issues: snapshot.issues.map((i) =>
-                i.id === input.source
+            snapshot = await readSnapshot();
+            validateDependency(snapshot, input, { deferGraphCheck: true });
+            return { snapshot: await changeDependency(snapshot, input) };
+          } catch (error) {
+            if (error instanceof DependencyError)
+              return json({ error: error.message }, 409);
+            console.error(
+              "task-map dependency save",
+              error instanceof GitHubError ? error.code : "unexpected",
+              error instanceof GitHubError ? error.status || 0 : 0,
+            );
+            if (snapshot && input) {
+              snapshot = patchIssue(snapshot, input.source, {
+                dependenciesKnown: false,
+                ...(input.action === "note"
                   ? {
-                      ...i,
-                      dependenciesKnown: false,
-                      ...(input.action === "note"
-                        ? {
-                            dependencyNotesError:
-                              "依存理由の保存を確認できません。更新してください。",
-                          }
-                        : {}),
+                      dependencyNotesError:
+                        "依存理由の保存を確認できません。更新してください。",
                     }
-                  : i,
-              ),
-            };
-            await store.publish(lease, snapshot);
-          }
-          return json(
-            {
+                  : {}),
+              });
+            }
+            return {
               error:
-                e instanceof GitHubError && e.code === "authentication"
+                error instanceof GitHubError && error.code === "authentication"
                   ? "GitHubに依存関係の保存を拒否されました。SitesのGitHub認証に、このリポジトリのIssues書き込み権限があるか確認してください。"
-                  : e instanceof GitHubError && e.code === "validation"
+                  : error instanceof GitHubError && error.code === "validation"
                     ? "GitHubがこの依存関係を受け付けませんでした。登録済み・循環などの制約をGitHubで確認してください。"
                     : "依存関係の保存を確認できませんでした。更新してGitHubの状態を確認してください。",
               snapshot,
-            },
-            502,
-          );
-        } finally {
-          await store.finish(lease, null, null);
-        }
-      }
-      if (startedMatch) {
-        const origin = request.headers.get("origin");
-        if (
-          request.headers.get("x-task-map") !== "started" ||
-          (origin && origin !== new URL(request.url).origin) ||
-          request.headers.get("sec-fetch-site") === "cross-site"
-        )
-          return json({ error: "Forbidden" }, 403);
-        if (!changeStarted)
-          return json({ error: "着手状態の変更は利用できません。" }, 405);
-        let input;
-        try {
-          const text = await request.text();
-          if (text.length > 240000)
-            return json({ error: "入力が長すぎます。" }, 400);
-          input = text ? JSON.parse(text) : {};
-        } catch {
-          return json({ error: "入力を確認してください。" }, 400);
-        }
-        if (!validStartedInput(input))
-          return json({ error: "入力を確認してください。" }, 400);
-        const number = Number(startedMatch[1]);
-        if (!Number.isSafeInteger(number))
-          return json({ error: "Invalid issue" }, 400);
-        const lease = await acquireWrite();
-        if (!lease)
-          return json(
-            { error: "更新処理中です。少し待ってから再実行してください。" },
-            409,
-          );
-        let snapshot;
-        try {
-          const row = await store.read();
-          snapshot = row?.snapshot ? JSON.parse(row.snapshot) : null;
-          const issue = snapshot?.issues.find(
-            (i) => i.repo === repo && i.number === number && !i.boundary,
-          );
-          if (!issue)
-            return json({ error: "対象Issueが見つかりません。" }, 404);
-          if (issue.state !== "open")
-            return json(
-              { error: "OpenのIssueだけ着手状態を変更できます。" },
-              409,
-            );
-          const result = await changeStarted(number, input.started);
-          if (result.state.toLowerCase() !== "open")
-            throw new Error("Close not confirmed");
-          const updated = normalizeIssue(result, repo);
-          const next = {
-            ...snapshot,
-            issues: snapshot.issues.map((i) =>
-              i.id === issue.id
-                ? {
-                    ...i,
-                    state: updated.state,
-                    status: updated.status,
-                    labels: updated.labels,
-                  }
-                : i,
-            ),
-          };
-          let warning = "";
-          try {
-            await store.publish(lease, next);
-          } catch {
-            warning =
-              "着手状態を変更しましたが保存に失敗しました。再取得してください。";
+            };
           }
-          return json({ snapshot: next, warning });
-        } catch {
-          return json(
-            {
-              error: "着手状態を確認できませんでした。再取得してください。",
-            },
-            502,
-          );
-        } finally {
-          await store.finish(lease, null, null);
-        }
-      }
-      if (closeMatch) {
-        const origin = request.headers.get("origin");
-        if (
-          request.headers.get("x-task-map") !== "close" ||
-          (origin && origin !== new URL(request.url).origin) ||
-          request.headers.get("sec-fetch-site") === "cross-site"
-        )
-          return json({ error: "Forbidden" }, 403);
-        if (!closeIssue)
-          return json({ error: "Close操作は利用できません。" }, 405);
-        let input;
-        try {
-          const text = await request.text();
-          if (text.length > 240000)
-            return json({ error: "入力が長すぎます。" }, 400);
-          input = text ? JSON.parse(text) : { comment: "" };
-        } catch {
-          return json({ error: "入力を確認してください。" }, 400);
-        }
-        if (!validCloseInput(input))
-          return json({ error: "入力を確認してください。" }, 400);
-        const number = Number(closeMatch[1]);
-        if (!Number.isSafeInteger(number))
-          return json({ error: "Invalid issue" }, 400);
-        const lease = await acquireWrite();
-        if (!lease)
-          return json(
-            { error: "更新処理中です。少し待ってから再実行してください。" },
-            409,
-          );
-        let snapshot;
-        try {
-          const row = await store.read();
-          snapshot = row?.snapshot ? JSON.parse(row.snapshot) : null;
-          const issue = snapshot?.issues.find(
-            (i) => i.repo === repo && i.number === number && !i.boundary,
-          );
-          if (!issue)
-            return json({ error: "対象Issueが見つかりません。" }, 404);
-          if (issue.state !== "open")
-            return json({ error: "OpenのIssueだけCloseできます。" }, 409);
-          const result = await closeIssue(number, input.comment);
-          if (result.state !== "closed" || result.state_reason !== "completed")
-            throw new Error("Close not confirmed");
-          const next = {
-            ...snapshot,
-            issues: snapshot.issues.map((i) =>
-              i.id === issue.id
-                ? { ...i, state: "closed", status: "completed" }
-                : i,
-            ),
-          };
-          await store.publish(lease, next);
-          return json({ snapshot: next });
-        } catch (error) {
-          return json(
-            {
-              error: closeErrorMessage(error),
-            },
-            502,
-          );
-        } finally {
-          await store.finish(lease, null, null);
-        }
+        });
       }
       if (path === "/api/refresh") {
-        const query = new URL(request.url).searchParams;
-        const automatic = query.get("automatic") === "1";
-        const resume = automatic && query.get("resume") === "1";
-        const origin = request.headers.get("origin");
-        if (
-          request.headers.get("x-task-map") !== "refresh" ||
-          (origin && origin !== new URL(request.url).origin) ||
-          request.headers.get("sec-fetch-site") === "cross-site"
-        )
+        const automatic = searchParams.get("automatic") === "1";
+        const resume = automatic && searchParams.get("resume") === "1";
+        if (rejectsAction(request, "refresh"))
           return json({ error: "Forbidden" }, 403);
         const lease = `${REFRESH_LEASE_PREFIX}${uuid()}`;
         const cooldown =
@@ -537,12 +396,19 @@ export function createApi({
                   : (next) => store.publish(lease, next),
               });
               await store.finish(lease, next, "");
-            } catch (e) {
-              await store.finish(
-                lease,
-                null,
-                messages[e.code] ? e.code : "upstream",
-              );
+            } catch (error) {
+              const code = error?.code;
+              try {
+                await store.finish(
+                  lease,
+                  null,
+                  typeof code === "string" && Object.hasOwn(messages, code)
+                    ? code
+                    : "upstream",
+                );
+              } catch {
+                console.error("task-map refresh lease release failed");
+              }
             }
           })(),
         );
@@ -593,7 +459,9 @@ export function createApi({
               ? Math.min(30000, Math.max(1000, autoRefreshAfterMs))
               : 30000,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof JsonBodyError)
+        return json({ error: error.message }, error.status);
       return json({ error: messages.storage }, 503);
     }
   };
@@ -644,7 +512,7 @@ export function handleApi(request, env, ctx, repo, token, writable) {
           try {
             return await request(...args);
           } catch (e) {
-            if (["authentication", "rate-limit", "timeout"].includes(e.code))
+            if (["authentication", "rate-limit", "timeout"].includes(e?.code))
               fatal = e;
             throw e;
           }
