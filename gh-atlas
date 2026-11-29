@@ -3,13 +3,16 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { skillInstallArgs } from "./lib/skill-install.mjs";
 import { setIssueStarted } from "./lib/issue-started.mjs";
 const {
   values,
-  positionals: [command, arg],
+  positionals: [command, arg, ...extra],
 } = parseArgs({
   allowPositionals: true,
   options: {
+    agent: { type: "string" },
+    scope: { type: "string" },
     port: { type: "string" },
     repo: { type: "string" },
     antigravity: { type: "boolean" },
@@ -61,7 +64,24 @@ try {
       cwd: dir,
       stdio: "inherit",
     });
-  } else if (["hook", "start"].includes(command)) {
+  } else if (command === "setup" || (command === "hook" && arg === "install")) {
+    if (extra.length || (command === "setup" && arg))
+      throw Error("引数を確認してください。");
+    const { installHook, registrationTarget } =
+      await import("./scripts/install-hook.mjs");
+    const { agent, scope } = values;
+    const path = registrationTarget(agent, scope);
+    if (command === "setup") {
+      execFileSync("gh", skillInstallArgs(agent, scope), { stdio: "inherit" });
+      console.log("Skill の登録が完了しました。");
+    }
+    const changed = installHook(path, agent);
+    console.log(
+      (changed ? "Hook を登録しました: " : "Hook は登録済みです: ") + path,
+    );
+    if (agent === "codex")
+      console.log("Codex の /hooks で登録内容を確認し、信頼してください。");
+  } else if (command === "start" || (command === "hook" && !arg)) {
     let prompt;
     if (command === "hook") {
       const event = JSON.parse(readFileSync(0, "utf8"));
@@ -103,10 +123,10 @@ try {
     if (command === "hook") console.log("{}");
   } else
     throw Error(
-      "Usage: gh atlas serve | hook [--antigravity] | start NUMBER [--repo owner/name]",
+      "Usage: gh atlas serve | hook [--antigravity] | start NUMBER [--repo owner/name] | {setup|hook install} --agent AGENT --scope SCOPE",
     );
 } catch (error) {
-  if (command === "hook") {
+  if (command === "hook" && !arg) {
     const warning =
       "gh-atlas: 着手を確認できませんでした。対象と gh の権限を確認してください。";
     console.log(

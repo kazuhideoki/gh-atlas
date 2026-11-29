@@ -2,6 +2,7 @@ import { useRef } from "react";
 import {
   CheckIcon,
   GearIcon,
+  TerminalIcon,
   KebabHorizontalIcon,
   QuestionIcon,
 } from "@primer/octicons-react";
@@ -195,6 +196,20 @@ export default function MapToolbar({
             <span className="menu-action-meta">
               {repoManage.writable ? "編集可" : "読み取り専用"}
             </span>
+          </button>
+        )}
+        {repoManage && (
+          <button
+            type="button"
+            className="status-action"
+            onClick={() => {
+              panel.current.hidePopover();
+              trigger.current.focus();
+              repoManage.openRegistration();
+            }}
+          >
+            <TerminalIcon size={16} aria-hidden="true" />
+            <span className="menu-action-label">Skill・Hook の登録</span>
           </button>
         )}
         <button

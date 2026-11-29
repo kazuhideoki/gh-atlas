@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
   GearIcon,
+  TerminalIcon,
   GitPullRequestIcon,
   GitPullRequestDraftIcon,
   GitPullRequestClosedIcon,
@@ -686,6 +687,20 @@ export default function PullRequests({
               <span className="menu-action-meta">
                 {repoManage.writable ? "編集可" : "読み取り専用"}
               </span>
+            </button>
+          )}
+          {repoManage && (
+            <button
+              type="button"
+              className="status-action"
+              onClick={() => {
+                menuPanel.current.hidePopover();
+                menuTrigger.current.focus();
+                repoManage.openRegistration();
+              }}
+            >
+              <TerminalIcon size={16} aria-hidden="true" />
+              <span className="menu-action-label">Skill・Hook の登録</span>
             </button>
           )}
           <details className="other-statuses pr-menu-shortcuts">
