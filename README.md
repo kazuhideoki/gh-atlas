@@ -22,7 +22,7 @@ Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInv
 
 ## 所有者限定 Sites へのデプロイ
 
-1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションは最長8時間で再ログインします。
+1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションは最長8時間です。「リポジトリ管理」からログアウトすると、現在のセッションが無効になります。Cookie 対応版への初回更新時は再ログインが必要です。
 
 ```sh
 npm ci
@@ -30,6 +30,6 @@ npm test
 npm run build
 ```
 
-Sites のソースにこのリポジトリの内容を反映し、デプロイ用 checkout の .openai/hosting.json に Site の project_id を設定します。dist 内の client・server と .openai の manifest・Drizzle migrations を Sites 用アーカイブとして所有者限定でデプロイします。
+Sites のソースにこのリポジトリの内容を反映し、デプロイ用 checkout の .openai/hosting.json に Site の project_id を設定します。ビルド時にクライアントの成果物を Worker に含め、HTML と静的ファイルにもセキュリティヘッダが付くようにします。Worker と .openai の manifest・Drizzle migrations を Sites 用アーカイブとして所有者限定でデプロイします。
 
 `SITES_PROJECT_ID` を設定して `npm run package:sites` を実行すると、上記の構成で `dist/gh-atlas.tar.gz` を生成できます。

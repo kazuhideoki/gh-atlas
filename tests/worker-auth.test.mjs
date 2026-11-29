@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const { outputFiles } = await build({
+  entryPoints: ["worker/index.js"],
+  absWorkingDir: fileURLToPath(new URL("../", import.meta.url)),
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  conditions: ["workerd", "worker", "import", "default"],
+  loader: { ".sql": "text" },
+  write: false,
+});
+const { createWorker } = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(outputFiles[0].contents).toString("base64")
+);
+
+const origin = "https://atlas.example";
+const verifier = "a".repeat(43);
+const cookieName = "__Host-gh-atlas-session";
+const githubToken = "test-github-token";
+
+function assertSecurityHeaders(response) {
+  assert.match(
+    response.headers.get("Content-Security-Policy"),
+    /frame-ancestors 'none'/,
+  );
+  assert.equal(response.headers.get("X-Frame-Options"), "DENY");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+}
+
+test("Worker secures HTML, callback, static assets, methods and errors", async () => {
+  const worker = createWorker(
+    new Map([
+      ["/index.html", { type: "text/html", body: "<main>Atlas</main>" }],
+      ["/assets/entry.js", { type: "text/javascript", body: "export {}" }],
+    ]),
+  );
+  for (const [path, method, accept, status, body] of [
+    ["/", "GET", "text/html", 200, "<main>Atlas</main>"],
+    ["/nested?repo=a/b", "GET", "text/html", 200, "<main>Atlas</main>"],
+    ["/callback?code=redacted", "GET", "text/html", 200, "<main>Atlas</main>"],
+    ["/callback?code=redacted", "HEAD", "text/html", 200, ""],
+    ["/assets/entry.js", "GET", "*/*", 200, "export {}"],
+    ["/missing", "GET", "*/*", 404, "Not found"],
+    ["/", "POST", "*/*", 405, "Method not allowed"],
+  ]) {
+    const response = await worker.fetch(
+      new Request(origin + path, { method, headers: { accept } }),
+      {},
+    );
+    assertSecurityHeaders(response);
+    assert.equal(response.status, status);
+    assert.equal(await response.text(), body);
+    if (path.startsWith("/callback")) {
+      assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    }
+  }
+  const error = await worker.fetch(new Request(origin + "/api/repos"), {});
+  assert.equal(error.status, 503);
+  assertSecurityHeaders(error);
+  assert.equal(error.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(await error.json(), { error: "処理を完了できませんでした" });
+});
+
+test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes sessions", async (t) => {
+  const worker = createWorker(new Map());
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const prepare = (sql, args = []) => ({
+    bind: (...params) => prepare(sql, params),
+    first: async () => sqlite.prepare(sql).get(...args),
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => sqlite.prepare(sql).run(...args),
+  });
+  const DB = {
+    prepare,
+    batch: async (items) => Promise.all(items.map((item) => item.run())),
+  };
+  const env = {
+    DB,
+    GH_ATLAS_OWNER_ID: "123",
+    GH_ATLAS_SECRET: Buffer.alloc(32, 1).toString("base64"),
+    GITHUB_CLIENT_ID: "test-client",
+    GITHUB_CLIENT_SECRET: "test-secret",
+  };
+  let owner = 123;
+  const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "https://github.com/login/oauth/access_token") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.code_verifier, verifier);
+      assert.equal(body.redirect_uri, origin + "/callback");
+      return body.code === "valid-code"
+        ? Response.json({ access_token: githubToken, expires_in: 600 })
+        : Response.json({ error: "bad_verification_code" });
+    }
+    assert.equal(options.headers.Authorization, "Bearer " + githubToken);
+    if (url === "https://api.github.com/user")
+      return Response.json({ id: owner });
+    assert.equal(url, "https://api.github.com/repos/test/repo");
+    return Response.json({ id: 1, full_name: "test/repo" });
+  });
+  async function call(path, init = {}, bindings = env) {
+    const response = await worker.fetch(
+      new Request(origin + path, init),
+      bindings,
+    );
+    assertSecurityHeaders(response);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    return response;
+  }
+  const post = (body, headers) => ({
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  const exchange = (
+    body = { code: "valid-code", verifier },
+    headers,
+    bindings,
+  ) => call("/api/auth/exchange", post(body, headers), bindings);
+  const repos = (headers) => call("/api/repos", { headers });
+
+  for (const invalid of [
+    { GH_ATLAS_OWNER_ID: undefined },
+    { GH_ATLAS_OWNER_ID: "invalid" },
+    { GH_ATLAS_SECRET: undefined },
+    { GH_ATLAS_SECRET: "invalid" },
+  ]) {
+    const bindings = { ...env, ...invalid };
+    assert.equal((await call("/api/auth/config", {}, bindings)).status, 503);
+    assert.equal((await call("/api/repos", {}, bindings)).status, 503);
+    assert.equal((await exchange(undefined, {}, bindings)).status, 503);
+  }
+  assert.equal(
+    (await exchange({ code: "valid-code", verifier: "short" })).status,
+    400,
+  );
+  assert.equal((await exchange(null)).status, 400);
+  assert.equal(
+    (await exchange(undefined, { Origin: "https://foreign.example" })).status,
+    403,
+  );
+  assert.equal(upstream.mock.callCount(), 0);
+
+  assert.equal(
+    (await exchange({ code: "invalid-code", verifier })).status,
+    401,
+  );
+  owner = 456;
+  const denied = await exchange();
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("Set-Cookie"), null);
+  assert.equal(
+    sqlite.prepare("SELECT count(*) AS count FROM atlas_sessions").get().count,
+    0,
+  );
+  owner = 123;
+  const accepted = await exchange();
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { ok: true });
+  const setCookie = accepted.headers.get("Set-Cookie");
+  const cookie = setCookie.split(";")[0];
+  assert.match(
+    setCookie,
+    /^__Host-gh-atlas-session=[\da-f-]{36}; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax; Secure$/,
+  );
+  const stored = sqlite
+    .prepare("SELECT digest,secret,expires FROM atlas_sessions")
+    .get();
+  assert.doesNotMatch(stored.secret, /test-github-token/);
+  assert.notEqual(stored.digest, cookie.slice(cookieName.length + 1));
+  assert.equal(
+    (await repos({ "X-Atlas-Session": cookie.slice(cookieName.length + 1) }))
+      .status,
+    401,
+  );
+  assert.equal((await repos({ Cookie: cookie + "; " + cookie })).status, 401);
+
+  // The repo registration request must use the decrypted GitHub grant.
+  const add = await call(
+    "/api/repos",
+    post({ repo: "test/repo" }, { Cookie: "other=1; " + cookie }),
+  );
+  assert.equal(add.status, 200);
+  assert.deepEqual(await (await repos({ Cookie: cookie })).json(), {
+    repos: [{ repo: "test/repo", writable: 0 }],
+  });
+  const snapshot = await call("/api/repos/test/repo/snapshot", {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(snapshot.status, 200);
+  assert.equal(snapshot.headers.get("X-Atlas-Repo"), "test/repo");
+
+  sqlite.prepare("UPDATE atlas_sessions SET expires = 0").run();
+  const expired = await repos({ Cookie: cookie });
+  assert.equal(expired.status, 401);
+  assert.equal(expired.headers.get("X-Atlas-Auth"), "required");
+  sqlite.prepare("UPDATE atlas_sessions SET expires = ?").run(stored.expires);
+
+  const logout = (headers) =>
+    call("/api/auth/logout", {
+      method: "POST",
+      headers: { Cookie: cookie, ...headers },
+    });
+  assert.equal((await logout({})).status, 403);
+  assert.equal(
+    (await logout({ Origin: origin, "Sec-Fetch-Site": "cross-site" })).status,
+    403,
+  );
+  assert.equal((await repos({ Cookie: cookie })).status, 200);
+  const signedOut = await logout({ Origin: origin });
+  assert.equal(signedOut.status, 200);
+  assert.equal(
+    signedOut.headers.get("Set-Cookie"),
+    cookieName + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+  );
+  assert.equal(
+    sqlite.prepare("SELECT count(*) AS count FROM atlas_sessions").get().count,
+    0,
+  );
+  assert.equal((await repos({ Cookie: cookie })).status, 401);
+  assert.equal((await logout({ Origin: origin })).status, 200);
+});

@@ -1,5 +1,12 @@
-import { authenticate, exchange, github, json } from "./auth.js";
+import {
+  authenticate,
+  authConfigured,
+  exchange,
+  github,
+  logout,
+} from "./auth.js";
 import { handleApi } from "./api.js";
+import { json, rejectsOrigin, sessionRequired } from "./http.js";
 const namePattern = /^[\w-]+\/[\w.-]+$/;
 const validName = (name) =>
   typeof name === "string" &&
@@ -9,22 +16,22 @@ export async function route(request, env, ctx, localToken) {
   const url = new URL(request.url),
     path = url.pathname,
     method = request.method;
-  if (
-    !["GET", "HEAD"].includes(method) &&
-    (request.headers.get("origin") !== url.origin ||
-      request.headers.get("sec-fetch-site") === "cross-site")
-  )
-    return json({ error: "Origin rejected" }, 403);
-  if (path === "/api/auth/config" && method === "GET")
-    return json({ clientId: env.GITHUB_CLIENT_ID });
-  if (
-    path === "/api/auth/exchange" &&
-    method === "POST" &&
-    request.headers.get("content-type") === "application/json"
-  )
-    return exchange(request, env);
+  if (rejectsOrigin(request)) return json({ error: "Origin rejected" }, 403);
+  if (!localToken) {
+    if (!authConfigured(env))
+      return json({ error: "GitHub 認証の設定が不正です" }, 503);
+    if (path === "/api/auth/config" && method === "GET")
+      return json({ clientId: env.GITHUB_CLIENT_ID });
+    if (path === "/api/auth/exchange" && method === "POST") {
+      if (request.headers.get("content-type") !== "application/json")
+        return json({ error: "認証情報が不正です" }, 400);
+      return exchange(request, env);
+    }
+    if (path === "/api/auth/logout" && method === "POST")
+      return logout(request, env);
+  }
   const token = localToken || (await authenticate(request, env));
-  if (!token) return json({ error: "ログインしてください" }, 401);
+  if (!token) return sessionRequired();
   if (path === "/api/repos" && method === "GET")
     return json({
       repos: (
@@ -119,7 +126,5 @@ export async function route(request, env, ctx, localToken) {
   if (!writable && data.permissions)
     for (const key of ["canMerge", "canClose", "canChangeDraft"])
       data.permissions[key] = false;
-  const response = json({ ...data, repo }, result.status);
-  response.headers.set("X-Atlas-Repo", repo);
-  return response;
+  return json({ ...data, repo }, result.status, { "X-Atlas-Repo": repo });
 }

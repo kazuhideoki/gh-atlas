@@ -18,6 +18,7 @@ import {
 import { LayoutStore, layoutApi } from "../lib/layout.mjs";
 import { collect, normalizeIssue } from "../lib/github.mjs";
 import { githubRequest, GitHubError } from "./github.js";
+import { json } from "./http.js";
 import {
   createPullRequestService,
   pullRequestApi,
@@ -110,15 +111,6 @@ export class SnapshotStore {
       .run();
   }
 }
-const json = (data, status = 200) =>
-  Response.json(data, {
-    status,
-    headers: {
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-
 export function createApi({
   repo,
   store,

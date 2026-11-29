@@ -65,7 +65,11 @@ test("read-only and cross-repository writes are rejected before dispatch", async
 });
 test("unregistered targets and unauthenticated cache reads are denied", async () => {
   const req = new Request("https://test.invalid/api/repos/first/map/snapshot");
-  assert.equal((await route(req, {}, {})).status, 401);
+  const env = {
+    GH_ATLAS_OWNER_ID: "123",
+    GH_ATLAS_SECRET: Buffer.alloc(32).toString("base64"),
+  };
+  assert.equal((await route(req, env, {})).status, 401);
   const DB = { prepare: () => ({ bind: () => ({ first: () => null }) }) };
   assert.equal((await route(req, { DB }, {}, "local-test")).status, 404);
 });

@@ -7,6 +7,13 @@ import { resolve, extname, sep, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { route } from "../worker/router.js";
+import { securityHeaders } from "../worker/content-policy.js";
+import { json, rejectsOrigin, sessionRequired } from "../worker/http.js";
+import {
+  readSession,
+  sessionCookie,
+  sessionMaxAge,
+} from "../worker/session-cookie.js";
 const repo = process.argv[2];
 const root = resolve(import.meta.dirname, "../dist/client");
 const directory = join(
@@ -63,9 +70,11 @@ const token = execFileSync(
   ["auth", "token", "--hostname", "github.com"],
   { encoding: "utf8" },
 ).trim();
-const session = randomUUID();
 const port = Number(process.env.PORT || 4310),
   origin = "http://127.0.0.1:" + port;
+// HTTP loopback needs a separate host-only cookie, scoped by name to this port.
+const cookieName = "gh-atlas-local-session-" + port;
+const sessions = new Map();
 if (repo && /^[\w-]+\/[\w.-]+$/.test(repo)) {
   const info = JSON.parse(
     execFileSync("gh", ["api", "--hostname", "github.com", "repos/" + repo], {
@@ -76,7 +85,42 @@ if (repo && /^[\w-]+\/[\w.-]+$/.test(repo)) {
     .bind(info.full_name, info.id)
     .run();
 }
+async function localApi(request) {
+  if (rejectsOrigin(request)) return json({ error: "Origin rejected" }, 403);
+  const path = new URL(request.url).pathname;
+  if (path === "/api/auth/config" && request.method === "GET")
+    return json({ local: true });
+  const session = readSession(request.headers, cookieName);
+  if (path === "/api/auth/local-login" && request.method === "POST") {
+    const now = Date.now();
+    for (const [id, expires] of sessions)
+      if (expires <= now) sessions.delete(id);
+    sessions.delete(session);
+    const id = randomUUID();
+    sessions.set(id, now + sessionMaxAge * 1000);
+    return json({ ok: true }, 200, {
+      "Set-Cookie": sessionCookie(id, sessionMaxAge, cookieName),
+    });
+  }
+  if (path === "/api/auth/logout" && request.method === "POST") {
+    sessions.delete(session);
+    return json({ ok: true }, 200, {
+      "Set-Cookie": sessionCookie("", 0, cookieName),
+    });
+  }
+  if (!(sessions.get(session) > Date.now())) return sessionRequired();
+  return route(
+    request,
+    { DB },
+    { waitUntil: (promise) => promise.catch(() => {}) },
+    token,
+  );
+}
+
 createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(securityHeaders))
+    res.setHeader(name, value);
+  res.setHeader("Cache-Control", "no-store");
   try {
     if (
       req.headers.host !== new URL(origin).host ||
@@ -87,17 +131,7 @@ createServer(async (req, res) => {
       return;
     }
     const url = new URL(req.url, origin);
-    res.setHeader("cache-control", "no-store");
-    if (url.pathname === "/api/auth/config") {
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ localSession: session }));
-      return;
-    }
     if (url.pathname.startsWith("/api/")) {
-      if (req.headers["x-atlas-session"] !== session) {
-        res.writeHead(401).end("{}");
-        return;
-      }
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const request = new Request(url, {
@@ -105,12 +139,7 @@ createServer(async (req, res) => {
         headers: req.headers,
         ...(chunks.length ? { body: Buffer.concat(chunks) } : {}),
       });
-      const result = await route(
-        request,
-        { DB },
-        { waitUntil: (promise) => promise.catch(() => {}) },
-        token,
-      );
+      const result = await localApi(request);
       res.writeHead(result.status, Object.fromEntries(result.headers));
       res.end(Buffer.from(await result.arrayBuffer()));
       return;
@@ -130,7 +159,7 @@ createServer(async (req, res) => {
     res.end(readFileSync(path));
   } catch {
     res
-      .writeHead(503)
+      .writeHead(503, { "Content-Type": "application/json" })
       .end('{"error":"ローカルサーバーでエラーが発生しました"}');
   }
 }).listen(port, "127.0.0.1", () =>

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
 import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";
-import { atlasRequest, pendingWrites, currentSession } from "./atlas-api.js";
+import { atlasRequest, pendingWrites } from "./atlas-api.js";
 const requested = new URLSearchParams(location.search).get("repo");
 const encode = (bytes) =>
   btoa(String.fromCharCode(...bytes))
@@ -27,6 +27,12 @@ function choose(repo, replace = false) {
   location[replace ? "replace" : "assign"](url.href);
 }
 async function login() {
+  const { clientId, local } = await api("/api/auth/config");
+  if (local) {
+    await api("/api/auth/local-login", "POST");
+    location.reload();
+    return;
+  }
   const state = crypto.randomUUID(),
     verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem(
@@ -38,12 +44,6 @@ async function login() {
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
     ),
   );
-  const { clientId, localSession } = await api("/api/auth/config");
-  if (localSession) {
-    localStorage.setItem("gh-atlas-session", localSession);
-    location.reload();
-    return;
-  }
   location.assign(
     "https://github.com/login/oauth/authorize?" +
       new URLSearchParams({
@@ -63,11 +63,10 @@ async function completeLogin() {
   history.replaceState(null, "", "/callback");
   if (!pending || pending.state !== query.get("state") || !query.get("code"))
     throw Error("認証をやり直してください");
-  const { session } = await api("/api/auth/exchange", "POST", {
+  await api("/api/auth/exchange", "POST", {
     code: query.get("code"),
     verifier: pending.verifier,
   });
-  localStorage.setItem("gh-atlas-session", session);
   choose(pending.repo, true);
 }
 function RepositoryPicker({ repos, current, disabled }) {
@@ -142,9 +141,10 @@ export function Workspace() {
     [editing, setEditing] = useState(false),
     [name, setName] = useState(""),
     [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [writing, setWriting] = useState(false);
-  const session = currentSession();
+  const session = repos !== null;
   const selected = repos?.find((row) => row.repo === requested);
   async function run(action) {
     setError("");
@@ -158,7 +158,14 @@ export function Workspace() {
     }
   }
   async function refresh() {
-    const { repos: list } = await api("/api/repos");
+    const response = await atlasRequest("/api/repos");
+    if (
+      response.status === 401 &&
+      response.headers.get("X-Atlas-Auth") === "required"
+    )
+      return;
+    const { repos: list, error } = await response.json();
+    if (!response.ok) throw Error(error || "接続できませんでした");
     if (!requested && list.length) {
       choose(list[0].repo, true);
       return;
@@ -166,12 +173,19 @@ export function Workspace() {
     setRepos(list);
   }
   useEffect(() => {
-    if (location.pathname === "/callback") void run(completeLogin);
-    else if (session) void run(refresh);
+    const initialize =
+      location.pathname === "/callback" ? completeLogin : refresh;
+    void run(initialize).finally(() => setLoading(false));
     const update = () => setWriting(pendingWrites > 0);
     window.addEventListener("atlas-writing", update);
     return () => window.removeEventListener("atlas-writing", update);
   }, []);
+  function logout() {
+    return run(async () => {
+      await api("/api/auth/logout", "POST");
+      location.reload();
+    });
+  }
   async function add(event) {
     event.preventDefault();
     await run(async () => {
@@ -214,7 +228,8 @@ export function Workspace() {
         </header>
       )}
       {error && <p role="alert">{error}</p>}
-      {!session && (
+      {loading && <p role="status">接続を確認しています…</p>}
+      {!session && !loading && (
         <section className="atlas-panel">
           <h1>GitHub に接続</h1>
           <button disabled={busy} onClick={() => run(login)}>
@@ -280,6 +295,9 @@ export function Workspace() {
               </button>
             </div>
           ))}
+          <button type="button" disabled={busy || writing} onClick={logout}>
+            ログアウト
+          </button>
         </section>
       )}
       {selected && (

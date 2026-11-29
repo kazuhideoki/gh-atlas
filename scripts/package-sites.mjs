@@ -20,8 +20,7 @@ if (!project_id)
 const stage = mkdtempSync(join(tmpdir(), "gh-atlas-"));
 try {
   mkdirSync(join(stage, "dist"));
-  for (const sub of ["client", "server"])
-    cpSync(join(dist, sub), join(stage, "dist", sub), { recursive: true });
+  cpSync(join(dist, "server"), join(stage, "dist/server"), { recursive: true });
   cpSync(join(dist, ".openai"), join(stage, ".openai"), { recursive: true });
   writeFileSync(
     join(stage, ".openai/hosting.json"),
