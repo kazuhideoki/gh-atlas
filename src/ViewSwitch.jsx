@@ -1,4 +1,3 @@
-import React from "react";
 export default function ViewSwitch({ mode, onChange }) {
   return (
     <div className="view-switch" role="group" aria-label="表示モード">

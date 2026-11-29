@@ -192,8 +192,14 @@ test("Shared GitHub service closes only the PR node read from the fixed reposito
   assert.equal(writes, 1);
 });
 test("Sites adapter classifies PR Close permission failures without exposing responses", async () => {
-  const request = githubRequest("synthetic", "example/project", true, async () =>
-    Response.json({ errors: [{ type: "FORBIDDEN", message: "private body" }] }),
+  const request = githubRequest(
+    "synthetic",
+    "example/project",
+    true,
+    async () =>
+      Response.json({
+        errors: [{ type: "FORBIDDEN", message: "private body" }],
+      }),
   );
   await assert.rejects(
     request("/graphql", {

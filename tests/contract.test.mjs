@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { githubRequest, graphqlIssue, page } from "./github-fake.mjs";
 import { demo } from "./fixtures/demo.mjs";
 import { project, resolveScope } from "../lib/graph.mjs";
 import { dependencyView, splitDependencies } from "../lib/dependency-view.mjs";
@@ -54,10 +53,7 @@ test("open children of boundary parents remain reachable on the map", () => {
     graph.nodes.find((n) => n.id === child.id).parentId,
     "__boundary_parent_children",
   );
-  assert.equal(
-    graph.nodes.find((n) => n.id === parent.id).data.boundary,
-    true,
-  );
+  assert.equal(graph.nodes.find((n) => n.id === parent.id).data.boundary, true);
   assert.equal(
     graph.nodes.find((n) => n.id === "__boundary_parent_children").data.title,
     "範囲外・絞り込み外の親を持つ課題",

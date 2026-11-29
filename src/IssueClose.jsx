@@ -1,5 +1,5 @@
-import {repoFetch} from "./atlas-api.js";
-import React, { useRef, useState } from "react";
+import { repoFetch } from "./atlas-api.js";
+import { useRef, useState } from "react";
 import { IssueClosedIcon } from "@primer/octicons-react";
 
 export default function IssueClose({

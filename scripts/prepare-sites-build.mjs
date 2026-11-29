@@ -20,7 +20,7 @@ await build({
   entryPoints: [worker],
   outfile: path.join(dist, "server", "index.js"),
   bundle: true,
-  loader: {".sql":"text"},
+  loader: { ".sql": "text" },
   format: "esm",
   platform: "neutral",
   conditions: ["workerd", "worker", "import", "default"],

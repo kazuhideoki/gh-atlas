@@ -10,8 +10,6 @@ export default defineConfig({
     include: ["react", "react-dom/client"],
   },
   server: {
-    host: "0.0.0.0",
-    allowedHosts: ["terminal.local"],
     warmup: {
       clientFiles: ["./src/main.jsx"],
     },
@@ -20,8 +18,12 @@ export default defineConfig({
     react(),
     {
       name: "atlas-content-policy",
+      apply: "build",
       transformIndexHtml: (html) =>
-        html.replace("__ATLAS_CONTENT_POLICY__", contentPolicy),
+        html.replace(
+          "<!-- atlas-content-policy -->",
+          `<meta http-equiv="Content-Security-Policy" content="${contentPolicy}" />`,
+        ),
     },
   ],
 });

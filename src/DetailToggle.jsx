@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "@primer/octicons-react";
 
 export default function DetailToggle({ expanded, onChange }) {

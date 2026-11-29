@@ -1,11 +1,5 @@
-import {repoFetch} from "./atlas-api.js";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { repoFetch } from "./atlas-api.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
   GearIcon,
@@ -694,9 +688,9 @@ export default function PullRequests({
             <p className="muted">
               ↑↓ / Ctrl+N・P: PRを選択 / / : 検索 / Enter: 詳細へ / O: GitHub /
               D: Draft／Open確認 / M: マージ確認 / C: Close確認 / ⌘Enter /
-              Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え /
-              ⌘K: その他のメニュー / メニュー内の ↑↓・Ctrl+N・P: 項目移動 /
-              ⌘⇧K: リポジトリ選択
+              Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え / ⌘K:
+              その他のメニュー / メニュー内の ↑↓・Ctrl+N・P: 項目移動 / ⌘⇧K:
+              リポジトリ選択
             </p>
           </details>
         </div>

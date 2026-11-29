@@ -10,7 +10,6 @@ import {
 import { githubRequest } from "../worker/github.js";
 import { createApi } from "../worker/api.js";
 import { demo } from "./fixtures/demo.mjs";
-import { project } from "../lib/graph.mjs";
 const head = "a".repeat(40),
   base = "b".repeat(40);
 const input = { headSha: head, baseSha: base, method: "squash" };
@@ -102,41 +101,46 @@ test("PR summaries include orphan PRs and mark incomplete thread counts; details
 });
 test("missing commit permission preserves PR and reviews, marks CI unknown and prevents merging", async () => {
   let writes = 0;
-  const transport = githubRequest("synthetic", "example/project", true, async (_url, init) => {
-    if (init.method === "PUT") {
-      writes++;
-      return Response.json({ merged: true });
-    }
-    const payload = JSON.parse(init.body);
-    if (payload.query.includes("commits(last:"))
-      return Response.json({
-        errors: [
-          {
-            type: "FORBIDDEN",
-            path: [
-              "repository",
-              "pullRequests",
-              "nodes",
-              0,
-              "commits",
-              "nodes",
-              0,
-            ],
-          },
-        ],
-      });
-    const pr = raw();
-    delete pr.commits;
-    delete pr.automationCommits;
-    const repository = {
-      viewerPermission: "WRITE",
-      squashMergeAllowed: true,
-      ...(payload.query.includes("pullRequests(")
-        ? { pullRequests: page([pr]) }
-        : { pullRequest: pr }),
-    };
-    return Response.json({ data: { repository } });
-  });
+  const transport = githubRequest(
+    "synthetic",
+    "example/project",
+    true,
+    async (_url, init) => {
+      if (init.method === "PUT") {
+        writes++;
+        return Response.json({ merged: true });
+      }
+      const payload = JSON.parse(init.body);
+      if (payload.query.includes("commits(last:"))
+        return Response.json({
+          errors: [
+            {
+              type: "FORBIDDEN",
+              path: [
+                "repository",
+                "pullRequests",
+                "nodes",
+                0,
+                "commits",
+                "nodes",
+                0,
+              ],
+            },
+          ],
+        });
+      const pr = raw();
+      delete pr.commits;
+      delete pr.automationCommits;
+      const repository = {
+        viewerPermission: "WRITE",
+        squashMergeAllowed: true,
+        ...(payload.query.includes("pullRequests(")
+          ? { pullRequests: page([pr]) }
+          : { pullRequest: pr }),
+      };
+      return Response.json({ data: { repository } });
+    },
+  );
   const service = createPullRequestService(transport, "example/project");
   const summary = await service.list();
   assert.equal(summary.prs[0].ci, "UNKNOWN");
@@ -249,10 +253,15 @@ test("HTTP merge validates CSRF, method, number and bounded payload before invok
 });
 test("Sites GitHub adapter permits only exact fixed-repository SHA-pinned merges", async () => {
   const writes = [];
-  const request = githubRequest("synthetic", "example/project", true, async (url, init) => {
-    writes.push({ url, init });
-    return Response.json({ merged: true });
-  });
+  const request = githubRequest(
+    "synthetic",
+    "example/project",
+    true,
+    async (url, init) => {
+      writes.push({ url, init });
+      return Response.json({ merged: true });
+    },
+  );
   await request(
     "/repos/example/project/pulls/202/merge",
     { sha: head, merge_method: "squash" },
@@ -321,7 +330,8 @@ test("Sites preserves confirmed PR results when releasing the shared lease fails
   for (const failSave of [false, true]) {
     let current = demo();
     const closed = { ...current.prs[0], status: "closed" };
-    const api = createApi({ repo: "example/project",
+    const api = createApi({
+      repo: "example/project",
       pullRequests: { close: async () => ({ pr: closed }) },
       store: {
         acquireWrite: async () => ({}),

@@ -1,5 +1,5 @@
-import {repoFetch} from "./atlas-api.js";
-import React, { useRef, useState } from "react";
+import { repoFetch } from "./atlas-api.js";
+import { useRef, useState } from "react";
 import { PencilIcon } from "@primer/octicons-react";
 import { ISSUE_TITLE_LIMIT, validIssueTitle } from "../lib/issue-title.mjs";
 
