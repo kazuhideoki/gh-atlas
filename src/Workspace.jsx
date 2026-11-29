@@ -26,6 +26,17 @@ function choose(repo, replace = false) {
   else url.searchParams.delete("repo");
   location[replace ? "replace" : "assign"](url.href);
 }
+function clearRepositoryStorage(repo) {
+  const suffix = ":" + repo.toLowerCase();
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (
+      /^task-map(?:-mode|-prs|:layout-pending)?:/.test(key) &&
+      key.toLowerCase().endsWith(suffix)
+    )
+      localStorage.removeItem(key);
+  }
+}
 async function login() {
   const { clientId, local } = await api("/api/auth/config");
   if (local) {
@@ -166,8 +177,12 @@ export function Workspace() {
       return;
     const { repos: list, error } = await response.json();
     if (!response.ok) throw Error(error || "接続できませんでした");
-    if (!requested && list.length) {
-      choose(list[0].repo, true);
+    const canonical = requested
+      ? list.find((row) => row.repo.toLowerCase() === requested.toLowerCase())
+          ?.repo
+      : list[0]?.repo;
+    if (canonical && canonical !== requested) {
+      choose(canonical, true);
       return;
     }
     setRepos(list);
@@ -287,7 +302,11 @@ export function Workspace() {
                   if (confirm(r.repo + " の登録と保存した配置を削除しますか？"))
                     void run(async () => {
                       await api("/api/repos/" + r.repo, "DELETE");
-                      choose(r.repo === requested ? null : requested, true);
+                      clearRepositoryStorage(r.repo);
+                      choose(
+                        r.repo === selected?.repo ? null : requested,
+                        true,
+                      );
                     });
                 }}
               >

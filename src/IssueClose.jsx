@@ -1,4 +1,4 @@
-import { repoFetch } from "./atlas-api.js";
+import { repoMutation } from "./atlas-api.js";
 import { useRef, useState } from "react";
 import { IssueClosedIcon } from "@primer/octicons-react";
 
@@ -25,28 +25,24 @@ export default function IssueClose({
     setBusy(true);
     onBusyChange(true);
     setError("");
-    let responseReceived = false;
     try {
-      const response = await repoFetch(`/api/issues/${issue.number}/close`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Task-Map": "close" },
-        body: JSON.stringify({ comment }),
-      });
-      const result = await response.json();
-      responseReceived = true;
-      if (!response.ok) {
-        if (response.status >= 500) setUncertain(true);
-        throw new Error(result.error || "Closeできませんでした。");
-      }
+      const result = await repoMutation(
+        `/api/issues/${issue.number}/close`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Task-Map": "close",
+          },
+          body: JSON.stringify({ comment }),
+        },
+        "Closeできませんでした。",
+      );
       dialog.current.close();
       onClosed(result);
     } catch (e) {
-      setUncertain(true);
-      setError(
-        responseReceived && e.message
-          ? e.message
-          : "送信結果を確認できませんでした。GitHubで状態とコメントを確認してください。",
-      );
+      setUncertain(e.uncertain === true);
+      setError(e.message);
     } finally {
       submitting.current = false;
       setBusy(false);

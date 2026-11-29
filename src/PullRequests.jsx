@@ -1,4 +1,5 @@
-import { repoFetch } from "./atlas-api.js";
+import { repoFetch, repoMutation } from "./atlas-api.js";
+import { openGitHub } from "./open-github.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
@@ -187,14 +188,10 @@ function GitHubLink({ url, children }) {
     <span>{children}</span>
   );
 }
-async function load(path, options) {
-  const response = await repoFetch(path, options);
+async function load(path) {
+  const response = await repoFetch(path);
   const result = await response.json();
-  if (!response.ok)
-    throw Object.assign(new Error(result.error || "取得できませんでした。"), {
-      uncertain: result.uncertain,
-      status: response.status,
-    });
+  if (!response.ok) throw new Error(result.error || "取得できませんでした。");
   return result;
 }
 function related(pr) {
@@ -476,7 +473,7 @@ export default function PullRequests({
         panel.current?.focus();
       } else if (!e.ctrlKey && e.key.toLowerCase() === "o" && chosen?.url) {
         e.preventDefault();
-        panel.current?.querySelector("a")?.click();
+        openGitHub(chosen.url);
       }
     }
     window.addEventListener("keydown", keyboard);
@@ -502,7 +499,8 @@ export default function PullRequests({
     setConfirmation(current);
   }
   useEffect(() => {
-    if (confirmation) dialog.current?.showModal();
+    if (confirmation && dialog.current && !dialog.current.open)
+      dialog.current.showModal();
   }, [confirmation]);
   function closeMerge() {
     if (!submitting.current) {
@@ -519,15 +517,22 @@ export default function PullRequests({
     setMergeError("");
     try {
       const { pr } = confirmation;
-      const result = await load(`/api/pulls/${pr.number}/merge`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Task-Map": "merge" },
-        body: JSON.stringify({
-          method,
-          headSha: pr.headSha,
-          baseSha: pr.baseSha,
-        }),
-      });
+      const result = await repoMutation(
+        `/api/pulls/${pr.number}/merge`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Task-Map": "merge",
+          },
+          body: JSON.stringify({
+            method,
+            headSha: pr.headSha,
+            baseSha: pr.baseSha,
+          }),
+        },
+        "マージできませんでした。",
+      );
       setDetail(result);
       setWarning(result.warning || "");
       onMerged(result);
@@ -538,7 +543,7 @@ export default function PullRequests({
       requestAnimationFrame(() => table.current?.focus());
     } catch (e) {
       setMergeError(e.message);
-      setUncertain(true);
+      setUncertain(e.uncertain === true);
     } finally {
       submitting.current = false;
       setMerging(false);
@@ -761,8 +766,8 @@ export default function PullRequests({
                   作成・修正経路
                 </th>
                 <th scope="col">CI</th>
-                <th>マージ条件</th>
-                <th>更新</th>
+                <th scope="col">マージ条件</th>
+                <th scope="col">更新</th>
               </tr>
             </thead>
             <tbody>

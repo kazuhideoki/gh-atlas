@@ -3,12 +3,13 @@ import { dependencyReason, maxReasonLength } from "../lib/dependency-notes.mjs";
 
 export default function DependencyReason({ pair, issues, onSave, busy }) {
   const source = issues.get(pair.source);
-  const reason = dependencyReason(pair, issues);
+  const target = issues.get(pair.target);
   const [draft, setDraft] = useState(null);
   const [expectedReason, setExpectedReason] = useState(null);
   const [error, setError] = useState("");
-  const editable =
-    onSave && !source.boundary && !issues.get(pair.target).boundary;
+  if (!source || !target) return null;
+  const reason = dependencyReason(pair, issues);
+  const editable = onSave && !source.boundary && !target.boundary;
   return (
     <div className="dependency-reason">
       <strong>依存理由</strong>
