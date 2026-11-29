@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
 import { App } from "./App.jsx";
+import { navigateHeaderMenu } from "./header-menu.js";
 import { atlasRequest, pendingWrites, currentSession } from "./atlas-api.js";
 const requested = new URLSearchParams(location.search).get("repo");
 const encode = (bytes) =>
@@ -68,6 +70,73 @@ async function completeLogin() {
   localStorage.setItem("gh-atlas-session", session);
   choose(pending.repo, true);
 }
+function RepositoryPicker({ repos, current, disabled }) {
+  const id = useId();
+  const trigger = useRef(null);
+  return (
+    <div className="repo-select-wrap">
+      <button
+        ref={trigger}
+        type="button"
+        className="repo-select"
+        aria-label={current ? `リポジトリ（${current}）` : "リポジトリを選択"}
+        aria-keyshortcuts={current ? "Meta+Shift+K" : undefined}
+        popoverTarget={id}
+        disabled={disabled}
+      >
+        {current || "リポジトリを選択"}
+        <ChevronDownIcon
+          size={14}
+          className="repo-select-chevron"
+          aria-hidden="true"
+        />
+      </button>
+      <div
+        id={id}
+        className="header-menu-panel repo-menu-panel"
+        popover="auto"
+        role="dialog"
+        aria-label="リポジトリを選択"
+        onBeforeToggle={(event) => {
+          if (event.newState !== "open") return;
+          const rect = trigger.current.getBoundingClientRect();
+          const style = event.currentTarget.style;
+          style.setProperty("--repo-menu-left", `${Math.round(rect.left)}px`);
+          style.setProperty(
+            "--repo-menu-top",
+            `${Math.round(rect.bottom + 6)}px`,
+          );
+        }}
+        onKeyDown={
+          current
+            ? undefined
+            : (event) => navigateHeaderMenu(event, event.currentTarget)
+        }
+      >
+        <h2>リポジトリ</h2>
+        <div className="status-options">
+          {repos?.map(({ repo }) => (
+            <button
+              key={repo}
+              type="button"
+              disabled={disabled}
+              aria-current={repo === current}
+              onClick={(event) => {
+                event.currentTarget.closest("[popover]").hidePopover();
+                trigger.current.focus();
+                if (repo !== current) choose(repo);
+              }}
+            >
+              <CheckIcon size={16} aria-hidden="true" />
+              <span>{repo}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Workspace() {
   const [repos, setRepos] = useState(null),
     [editing, setEditing] = useState(false),
@@ -110,41 +179,38 @@ export function Workspace() {
       choose(data.repo);
     });
   }
-  const controls = (
-    <div className="atlas-controls">
-      {session && (
-        <>
-          <select
-            aria-label="リポジトリ"
-            value={selected?.repo || ""}
-            disabled={busy || writing || !repos?.length}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {!selected && <option value="">リポジトリを選択</option>}
-            {repos?.map((r) => (
-              <option key={r.repo}>{r.repo}</option>
-            ))}
-          </select>
-          {selected && (
-            <small>{selected.writable ? "編集可" : "読み取り専用"}</small>
-          )}
-          <button
-            disabled={busy || writing}
-            aria-expanded={editing}
-            onClick={() => setEditing(!editing)}
-          >
-            リポジトリ管理
-          </button>
-        </>
-      )}
-    </div>
-  );
+  const repoSelect = session ? (
+    <RepositoryPicker
+      repos={repos}
+      current={selected?.repo}
+      disabled={busy || writing || !repos?.length}
+    />
+  ) : null;
+  const repoManage = session
+    ? {
+        open: editing,
+        disabled: busy || writing,
+        writable: Boolean(selected?.writable),
+        toggle: () => setEditing((current) => !current),
+      }
+    : null;
   return (
     <div className="atlas-workspace">
       {!selected && (
         <header className="atlas-bar">
           <strong>gh-atlas</strong>
-          {controls}
+          {session && (
+            <div className="atlas-controls">
+              {repoSelect}
+              <button
+                disabled={busy || writing}
+                aria-expanded={editing}
+                onClick={() => setEditing(!editing)}
+              >
+                リポジトリ管理
+              </button>
+            </div>
+          )}
         </header>
       )}
       {error && <p role="alert">{error}</p>}
@@ -158,7 +224,18 @@ export function Workspace() {
       )}
       {session && (editing || (repos && !selected)) && (
         <section className="atlas-panel">
-          <h2>リポジトリ管理</h2>
+          <div className="atlas-panel-heading">
+            <h2>リポジトリ管理</h2>
+            {selected && editing && (
+              <button
+                type="button"
+                className="atlas-panel-close"
+                onClick={() => setEditing(false)}
+              >
+                閉じる
+              </button>
+            )}
+          </div>
           <form onSubmit={add}>
             <label>
               リポジトリ{" "}
@@ -205,7 +282,13 @@ export function Workspace() {
           ))}
         </section>
       )}
-      {selected && <App key={selected.repo} repoControls={controls} />}
+      {selected && (
+        <App
+          key={selected.repo}
+          repoSelect={repoSelect}
+          repoManage={repoManage}
+        />
+      )}
     </div>
   );
 }

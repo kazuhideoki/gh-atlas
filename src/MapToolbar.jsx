@@ -1,14 +1,9 @@
 import React, { useRef } from "react";
 import {
-  AlertIcon,
   CheckIcon,
-  ChevronDownIcon,
-  FilterIcon,
-  IssueClosedIcon,
-  IssueOpenedIcon,
+  GearIcon,
+  KebabHorizontalIcon,
   QuestionIcon,
-  SyncIcon,
-  XCircleIcon,
 } from "@primer/octicons-react";
 import { statusText } from "../lib/graph.mjs";
 import MapSearch from "./MapSearch.jsx";
@@ -16,7 +11,8 @@ import RefreshStatus, { refreshInfo } from "./RefreshStatus.jsx";
 import ViewSwitch from "./ViewSwitch.jsx";
 
 export default function MapToolbar({
-  repoControls,
+  repoSelect,
+  repoManage,
   mode,
   onModeChange,
   view,
@@ -41,14 +37,6 @@ export default function MapToolbar({
     all: hostedScope ? "Open＋親がOpenのClosed" : "すべての状態",
     closed: hostedScope ? "親がOpenのClosed" : "Closed",
   };
-  const shortLabel = {
-    all: "すべて",
-    not_planned: "完了以外",
-    unknown: "不明",
-  };
-  const displayed = shortLabel[view.status] || labels[view.status];
-  const StatusIcon = { open: IssueOpenedIcon, closed: IssueClosedIcon };
-  const Icon = StatusIcon[view.status] || FilterIcon;
   const { busy, failure, incomplete, message } = refreshInfo(
     state,
     sending,
@@ -61,6 +49,16 @@ export default function MapToolbar({
       : incomplete
         ? "一部未確認"
         : "";
+  const filtered = view.status !== "open" || view.showClosedStandalone;
+  const indicatorKind = busy
+    ? "busy"
+    : failure
+      ? "error"
+      : incomplete
+        ? "warning"
+        : filtered
+          ? "filtered"
+          : null;
   const buttonLabel = [
     labels[view.status],
     view.showClosedStandalone && "単独のClosedを表示",
@@ -69,11 +67,22 @@ export default function MapToolbar({
     .filter(Boolean)
     .join("、");
 
+  function positionPanel() {
+    const button = trigger.current;
+    const dialog = panel.current;
+    if (!button || !dialog) return;
+    const rect = button.getBoundingClientRect();
+    const right = Math.max(8, window.innerWidth - rect.right);
+    dialog.style.top = `${Math.round(rect.bottom + 6)}px`;
+    dialog.style.right = `${Math.round(right)}px`;
+  }
+
   function choose(status) {
     set({ status });
     panel.current.hidePopover();
     trigger.current.focus();
   }
+
   function statusOptions(values, label) {
     return (
       <div className="status-options" role="group" aria-label={label}>
@@ -93,62 +102,55 @@ export default function MapToolbar({
   }
 
   return (
-    <header className="map-header">
-      <div className="header-title">
-        <h1 className="atlas-title">gh-atlas<span className="sr-only"> / 開発マップ</span></h1>
-          {repoControls}
+    <header className="app-header map-header">
+      <div className="header-primary">
+        <h1 className="atlas-title">
+          gh-atlas<span className="sr-only"> / 開発マップ</span>
+        </h1>
+        {repoSelect}
         <ViewSwitch mode={mode} onChange={onModeChange} />
       </div>
-      <MapSearch
-        ref={searchRef}
-        snapshot={snapshot}
-        onJump={onJump}
-        focusMap={focusMap}
-      />
-      <button
-        ref={trigger}
-        className="status-trigger"
-        type="button"
-        data-status={view.status}
-        popoverTarget="map-status-panel"
-        aria-label={`状態と操作（${buttonLabel}）`}
-      >
-        <Icon size={16} aria-hidden="true" />
-        {displayed}
-        {busy ? (
-          <span className="refresh-spinner">
-            <SyncIcon size={14} aria-hidden="true" />
-          </span>
-        ) : failure ? (
-          <XCircleIcon
-            size={14}
-            className="status-refresh-failed"
-            aria-hidden="true"
-          />
-        ) : incomplete ? (
-          <AlertIcon
-            size={14}
-            className="status-refresh-incomplete"
-            aria-hidden="true"
-          />
-        ) : view.showClosedStandalone ? (
-          <span className="status-dot" aria-hidden="true" />
-        ) : null}
-        <ChevronDownIcon size={14} aria-hidden="true" />
-      </button>
+      <div className="header-secondary">
+        <MapSearch
+          ref={searchRef}
+          snapshot={snapshot}
+          onJump={onJump}
+          focusMap={focusMap}
+        />
+        <button
+          ref={trigger}
+          className="header-menu-trigger"
+          type="button"
+          popoverTarget="map-status-panel"
+          aria-keyshortcuts="Meta+K"
+          onClick={positionPanel}
+          aria-label={`その他のメニュー（${buttonLabel}）`}
+          title="表示状態・更新・リポジトリ管理・ヘルプ"
+        >
+          <KebabHorizontalIcon size={16} aria-hidden="true" />
+          {indicatorKind && (
+            <span
+              className={`menu-indicator ${indicatorKind}`}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+      </div>
       <span className="map-refresh-live" role="status">
         {message}
       </span>
       <div
-        className="map-status-panel"
+        className="map-status-panel header-menu-panel"
         id="map-status-panel"
         popover="auto"
         ref={panel}
         role="dialog"
-        aria-label="状態と操作"
-        onKeyDown={(event) => event.stopPropagation()}
+        aria-label="その他のメニュー"
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") positionPanel();
+        }}
       >
-        <h2>状態</h2>
+        <h2>表示状態</h2>
         {statusOptions(["open", "all", "closed"], "Issueの開閉")}
         <details className="other-statuses">
           <summary>その他の状態</summary>
@@ -177,6 +179,24 @@ export default function MapToolbar({
           refresh={refresh}
           disabled={refreshDisabled}
         />
+        {repoManage && (
+          <button
+            type="button"
+            className="status-action"
+            disabled={repoManage.disabled}
+            aria-expanded={repoManage.open}
+            onClick={() => {
+              panel.current.hidePopover();
+              repoManage.toggle();
+            }}
+          >
+            <GearIcon size={16} aria-hidden="true" />
+            <span className="menu-action-label">リポジトリ管理</span>
+            <span className="menu-action-meta">
+              {repoManage.writable ? "編集可" : "読み取り専用"}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className="status-action"
