@@ -89,10 +89,20 @@ try {
       prompt = values.antigravity
         ? event.invocationNum === 0 && event.lastUserInput
         : event.hook_event_name === "UserPromptSubmit" && event.prompt;
-    } else
-      prompt = values["prompt-file"]
-        ? readFileSync(values["prompt-file"], "utf8")
-        : "#" + arg;
+    } else if (values["prompt-file"] !== undefined) {
+      if (arg !== undefined)
+        throw Error("Expected either NUMBER or --prompt-file");
+      prompt = readFileSync(values["prompt-file"], "utf8");
+    } else {
+      if (
+        extra.length ||
+        !/^\d+$/.test(arg ?? "") ||
+        !Number.isSafeInteger(Number(arg)) ||
+        Number(arg) < 1
+      )
+        throw Error("Expected a positive integer for the Issue number");
+      prompt = "#" + arg;
+    }
     if (
       typeof prompt === "string" &&
       /^(?:Issue\s+#?\d|#\d|(?:gh-atlas|task-map):\s+[^\s#]+\/)/i.test(
@@ -100,6 +110,9 @@ try {
       )
     ) {
       const repo = repoName();
+      const numbers = targets(prompt, repo);
+      if (command === "start" && !numbers.size)
+        throw Error("Expected an Issue number at the start of the prompt");
       const request = async (path, body, method) => {
         const args = ["api", "--hostname", "github.com", path];
         if (method) args.push("-X", method);
@@ -118,9 +131,10 @@ try {
         }
         return out.trim() ? JSON.parse(out) : null;
       };
-      for (const number of targets(prompt, repo))
+      for (const number of numbers)
         await setIssueStarted(request, repo, number, true);
-    }
+    } else if (command === "start")
+      throw Error("Expected an Issue number at the start of the prompt");
     if (command === "hook") console.log("{}");
   } else
     throw Error(

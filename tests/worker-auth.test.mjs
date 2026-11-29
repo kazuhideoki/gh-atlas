@@ -24,6 +24,38 @@ const verifier = "a".repeat(43);
 const cookieName = "__Host-gh-atlas-session";
 const githubToken = "test-github-token";
 
+test("Worker initializes each DB once and retries a failed batch", async (t) => {
+  const worker = createWorker(new Map());
+  const prepare = (sql) => sql;
+  const first = {
+    prepare,
+    batch: t.mock.fn(async () => {
+      throw new Error("Database unavailable");
+    }),
+  };
+  const second = { prepare, batch: t.mock.fn(async () => []) };
+  const config = async (DB) =>
+    (
+      await worker.fetch(new Request(origin + "/api/auth/config"), {
+        DB,
+        GH_ATLAS_OWNER_ID: "123",
+        GH_ATLAS_SECRET: Buffer.alloc(32, 1).toString("base64"),
+        GITHUB_CLIENT_ID: "test-client",
+        GITHUB_CLIENT_SECRET: "test-secret",
+      })
+    ).status;
+
+  assert.deepEqual(
+    await Promise.all([config(first), config(second), config(second)]),
+    [503, 200, 200],
+  );
+  first.batch.mock.mockImplementation(async () => []);
+  assert.equal(await config(first), 200);
+  assert.equal(await config(first), 200);
+  assert.equal(first.batch.mock.callCount(), 2);
+  assert.equal(second.batch.mock.callCount(), 1);
+});
+
 function assertSecurityHeaders(response) {
   assert.match(
     response.headers.get("Content-Security-Policy"),
