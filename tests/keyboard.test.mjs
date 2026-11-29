@@ -20,12 +20,10 @@ test("Mac cursor keys follow arrow navigation", () => {
   assert.equal(direction({ key: "f", ctrlKey: true, metaKey: true }), null);
   assert.equal(direction({ key: "ArrowDown", altKey: true }), null);
 });
-// 入れ子を飛び越えず兄弟をたどり、親子移動と展開を区別する。
-test("navigation follows hierarchy and stops at sibling boundaries", () => {
-  assert.deepEqual(navigate(nodes, "a", "down"), { id: "b" });
+/** 左右は親子を移動し、展開・折り畳みを切り替える。 */
+test("horizontal navigation moves between parent and child or toggles expansion", () => {
   assert.deepEqual(navigate(nodes, "a", "right"), { id: "child" });
   assert.deepEqual(navigate(nodes, "child", "left"), { id: "a" });
-  assert.deepEqual(navigate(nodes, "child", "down"), { id: "child" });
   assert.deepEqual(navigate(nodes, "a", "left"), {
     toggle: "a",
     expanded: false,
@@ -38,7 +36,46 @@ test("navigation follows hierarchy and stops at sibling boundaries", () => {
     toggle: "group",
     expanded: true,
   });
-  assert.deepEqual(navigate(nodes, "missing", "down"), { id: "a" });
+});
+
+/** 上下は表示中の子孫をたどり、折り畳み中の配下を飛ばす。 */
+test("vertical navigation visits visible subtrees in both directions", () => {
+  const [parent, child, collapsed, group] = nodes;
+  const cards = [
+    {
+      id: "group-child",
+      parentId: "group",
+      position: { x: 30, y: 70 },
+      data: {},
+    },
+    { id: "child-last", parentId: "a", position: { x: 0, y: 400 }, data: {} },
+    {
+      id: "grandchild",
+      parentId: "child",
+      position: { x: 30, y: 100 },
+      data: {},
+    },
+    collapsed,
+    { ...child, data: { kids: 1, expanded: true } },
+    { ...group, data: { count: 1, expanded: true } },
+    parent,
+  ];
+  const order = [
+    "a",
+    "child",
+    "grandchild",
+    "child-last",
+    "b",
+    "group",
+    "group-child",
+  ];
+  assert.deepEqual(navigate(cards, "missing", "down"), { id: order[0] });
+  for (const [index, id] of order.entries()) {
+    assert.deepEqual(navigate(cards, id, "down"), {
+      id: order[index + 1] ?? id,
+    });
+    assert.deepEqual(navigate(cards, id, "up"), { id: order[index - 1] ?? id });
+  }
 });
 
 /** Issue番号や配列順に依存せず、兄弟を左から右へ、同じX座標では上から下へたどり、手動移動にも追従する。 */
