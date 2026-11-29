@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
 import { RegistrationDialog } from "./RegistrationDialog.jsx";
+import { RepositoryRegistration } from "./RepositoryRegistration.jsx";
 import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";
 import { atlasRequest, pendingWrites } from "./atlas-api.js";
@@ -152,12 +153,12 @@ function RepositoryPicker({ repos, current, disabled }) {
 export function Workspace() {
   const [repos, setRepos] = useState(null),
     [editing, setEditing] = useState(false),
-    [name, setName] = useState(""),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [writing, setWriting] = useState(false);
   const [registration, setRegistration] = useState(false);
+  const [registering, setRegistering] = useState(false);
   const session = repos !== null;
   const selected = repos?.find((row) => row.repo === requested);
   async function run(action) {
@@ -205,12 +206,9 @@ export function Workspace() {
       location.reload();
     });
   }
-  async function add(event) {
-    event.preventDefault();
-    await run(async () => {
-      const data = await api("/api/repos", "POST", { repo: name.trim() });
-      choose(data.repo);
-    });
+  async function add(repo) {
+    const data = await api("/api/repos", "POST", { repo });
+    choose(data.repo);
   }
   const repoSelect = session ? (
     <RepositoryPicker
@@ -274,18 +272,14 @@ export function Workspace() {
               </button>
             )}
           </div>
-          <form onSubmit={add}>
-            <label>
-              リポジトリ{" "}
-              <input
-                value={name}
-                placeholder="owner/repo"
-                required
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>{" "}
-            <button disabled={busy}>追加</button>
-          </form>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            disabled={busy || writing}
+            onClick={() => setRegistering(true)}
+          >
+            リポジトリを登録
+          </button>
           {repos?.map((r) => (
             <div className="atlas-row" key={r.repo}>
               <b>{r.repo}</b>
@@ -335,6 +329,9 @@ export function Workspace() {
       )}
       {registration && (
         <RegistrationDialog close={() => setRegistration(false)} />
+      )}
+      {registering && (
+        <RepositoryRegistration add={add} close={() => setRegistering(false)} />
       )}
       {selected && (
         <App

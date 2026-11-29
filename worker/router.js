@@ -6,6 +6,7 @@ import {
   logout,
 } from "./auth.js";
 import { handleApi } from "./api.js";
+import { repositoryCandidates } from "./repository-candidates.js";
 import { json, rejectsOrigin, sessionRequired } from "./http.js";
 import { JsonBodyError, readJsonBody } from "../lib/json-body.mjs";
 import { normalizeRepo, validRepo } from "../lib/repo.mjs";
@@ -84,6 +85,13 @@ async function dispatch(request, env, ctx, localToken) {
   }
   const token = localToken || (await authenticate(request, env));
   if (!token) return sessionRequired();
+  if (path === "/api/repos/candidates" && ["GET", "POST"].includes(method))
+    return repositoryCandidates(
+      env,
+      token,
+      Boolean(localToken),
+      method === "POST",
+    );
   if (path === "/api/repos" && method === "GET")
     return json({
       repos: (

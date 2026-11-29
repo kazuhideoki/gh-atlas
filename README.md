@@ -4,7 +4,7 @@ GitHub Issue の親子を入れ子のカードで、前提から後続への依�
 
 ## 使い方
 
-GitHub でログインし、「リポジトリ管理」に `owner/repo` を入力します。追加直後は読み取り専用です。「GitHub の編集を許可」を選ぶと、GitHub の権限に応じて着手、タイトル変更、Close、依存編集、PR の Draft 切り替えやマージを操作できます。配置はリポジトリ別に保存されます。登録解除はこのインスタンスの配置とキャッシュを削除します。
+GitHub でログインし、「リポジトリ管理」の「リポジトリを登録」から候補を絞り込んで登録します。`owner/repo` の手入力も使えます。候補はサーバーで最長5分キャッシュされ、ダイアログから再取得できます。追加直後は読み取り専用です。「GitHub の編集を許可」を選ぶと、GitHub の権限に応じて着手、タイトル変更、Close、依存編集、PR の Draft 切り替えやマージを操作できます。配置はリポジトリ別に保存されます。登録解除はこのインスタンスの配置とキャッシュを削除します。
 
 ## ローカルと着手フック
 
@@ -23,6 +23,8 @@ Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInv
 ## 所有者限定 Sites へのデプロイ
 
 1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションは最長8時間です。「リポジトリ管理」からログアウトすると、現在のセッションが無効になります。Cookie 対応版への初回更新時は再ログインが必要です。
+
+ホスト版を GitHub App 認証へ切り替える際は、候補取得用の実行時変数 `GITHUB_APP_SLUG` に App の slug を設定します。
 
 ```sh
 npm ci
