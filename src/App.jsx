@@ -9,6 +9,7 @@ import { validateDependency } from "../lib/dependency-edit.mjs";
 import { useLayoutSync } from "./useLayoutSync.js";
 import { createSnapshotPoller } from "../lib/snapshot-poll.mjs";
 import MapToolbar from "./MapToolbar.jsx";
+import { navigateHeaderMenu, toggleHeaderMenu } from "./header-menu.js";
 import IssueStarted from "./IssueStarted.jsx";
 import DetailToggle from "./DetailToggle.jsx";
 import PullRequests from "./PullRequests.jsx";
@@ -519,7 +520,7 @@ function RoutedEdge(props) {
 }
 const edgeTypes = { routed: RoutedEdge };
 const nodeTypes = { issue: IssueNode, collection: CollectionNode };
-function MapApp({ repoControls }) {
+function MapApp({ repoSelect, repoManage }) {
   const [mode, setMode] = useState(() =>
     new URLSearchParams(location.search).get("view") === "prs"
       ? "prs"
@@ -1274,10 +1275,34 @@ function MapApp({ repoControls }) {
       event.keyCode === 229 ||
       event.nativeEvent?.isComposing ||
       keyboardDialog ||
-      event.target.closest("dialog") ||
-      document.querySelector(".map-status-panel:popover-open")
+      event.target.closest("dialog")
     )
       return;
+    const openMenu = document.querySelector(".header-menu-panel:popover-open");
+    if (
+      event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "k"
+    ) {
+      const panelId = mode === "prs" ? "pr-status-panel" : "map-status-panel";
+      const trigger = document.querySelector(
+        `button[popovertarget="${panelId}"]`,
+      );
+      const repo = trigger
+        ?.closest("header")
+        ?.querySelector(".repo-select:enabled");
+      const control = event.shiftKey ? repo : trigger;
+      if (!control) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      toggleHeaderMenu(control);
+      return;
+    }
+    if (openMenu) {
+      navigateHeaderMenu(event, openMenu);
+      return;
+    }
     const editing = event.target.closest(
       "input, textarea, select, [contenteditable]:not([contenteditable='false'])",
     );
@@ -1411,7 +1436,8 @@ function MapApp({ repoControls }) {
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
       {snackbar}
       <PullRequests
-          repoControls={repoControls}
+        repoSelect={repoSelect}
+        repoManage={repoManage}
         active={mode === "prs"}
         mode={mode}
         onModeChange={changeMode}
@@ -1428,7 +1454,8 @@ function MapApp({ repoControls }) {
       {keyboardDialog && <KeyboardDialog onClose={closeKeyboard} />}
       <div className="map-chrome">
         <MapToolbar
-          repoControls={repoControls}
+          repoSelect={repoSelect}
+          repoManage={repoManage}
           mode={mode}
           onModeChange={changeMode}
           view={view}
@@ -1922,10 +1949,10 @@ function MapApp({ repoControls }) {
     </div>
   );
 }
-export function App({ repoControls }) {
+export function App({ repoSelect, repoManage }) {
   return (
     <ReactFlowProvider>
-      <MapApp repoControls={repoControls} />
+      <MapApp repoSelect={repoSelect} repoManage={repoManage} />
     </ReactFlowProvider>
   );
 }

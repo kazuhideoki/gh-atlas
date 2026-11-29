@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from "react";
 
 export const shortcuts = [
+  ["⌘K", "その他のメニューを開閉"],
+  ["↑↓ / ⌃N・⌃P", "その他のメニュー内を移動"],
+  ["⌘⇧K", "リポジトリを選択"],
   ["V", "Issueマップ / PR一覧を切り替え"],
   ["↑ / ⌃P · ↓ / ⌃N", "配置順に前・次の課題"],
   ["→ / ⌃F", "展開・子へ"],

@@ -11,7 +11,6 @@ import { jumpCandidates } from "../lib/keyboard.mjs";
 
 export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
   const input = useRef(null);
-  const mobileTrigger = useRef(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -26,7 +25,7 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
   const activeId = active >= 0 ? `map-search-result-${active}` : undefined;
 
   function showSearch() {
-    // タップの処理中に入力欄を表示してフォーカスし、モバイルのキーボードを開く。
+    // タップの処理中に入力欄へフォーカスし、モバイルのキーボードを開く。
     flushSync(() => setOpen(true));
     input.current?.focus();
   }
@@ -59,8 +58,7 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
       event.preventDefault();
       event.stopPropagation();
       close();
-      if (mobileTrigger.current?.offsetWidth) mobileTrigger.current.focus();
-      else focusMap();
+      focusMap();
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       if (!candidates.length) return;
       event.preventDefault();
@@ -79,23 +77,9 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
         if (!event.currentTarget.contains(event.relatedTarget)) close();
       }}
     >
-      <button
-        ref={mobileTrigger}
-        type="button"
-        className="icon map-search-trigger"
-        aria-label="Issue・PRを検索"
-        aria-controls="map-search-field"
-        aria-expanded={open}
-        onClick={() => {
-          if (open) close();
-          else showSearch();
-        }}
-      >
-        <SearchIcon size={18} />
-      </button>
       <div className="map-search-field" id="map-search-field">
-        <div className="map-search-input">
-          <SearchIcon size={16} aria-hidden="true" />
+        <div className="map-search-input header-search-input">
+          <SearchIcon size={15} aria-hidden="true" />
           <input
             ref={input}
             role="combobox"

@@ -7,10 +7,13 @@ import React, {
   useState,
 } from "react";
 import {
+  CheckIcon,
+  GearIcon,
   GitPullRequestIcon,
   GitPullRequestDraftIcon,
   GitPullRequestClosedIcon,
   GitMergeIcon,
+  KebabHorizontalIcon,
   SyncIcon,
   SearchIcon,
   LinkExternalIcon,
@@ -210,7 +213,8 @@ function related(pr) {
 }
 
 export default function PullRequests({
-  repoControls,
+  repoSelect,
+  repoManage,
   active,
   state,
   mode,
@@ -226,7 +230,6 @@ export default function PullRequests({
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [confirmation, setConfirmation] = useState(null);
@@ -242,6 +245,8 @@ export default function PullRequests({
   const table = useRef(null),
     search = useRef(null),
     panel = useRef(null),
+    menuTrigger = useRef(null),
+    menuPanel = useRef(null),
     dialog = useRef(null),
     mergeButton = useRef(null),
     draftButton = useRef(null),
@@ -413,6 +418,7 @@ export default function PullRequests({
         e.isComposing ||
         e.keyCode === 229 ||
         e.repeat ||
+        document.querySelector(".header-menu-panel:popover-open") ||
         e.target.closest(
           "dialog, input, textarea, select, [contenteditable]:not([contenteditable='false'])",
         ) ||
@@ -461,8 +467,7 @@ export default function PullRequests({
         }
       } else if (!e.ctrlKey && e.key === "/") {
         e.preventDefault();
-        setSearchOpen(true);
-        requestAnimationFrame(() => search.current?.focus());
+        search.current?.focus();
       } else if (!e.ctrlKey && e.key === "Escape") {
         e.preventDefault();
         setSelected(null);
@@ -545,116 +550,161 @@ export default function PullRequests({
       setMerging(false);
     }
   }
+  const prStatusOptions = [
+    ["active", "Open＋Draft"],
+    ["open", "Open"],
+    ["draft", "Draft"],
+    ["merged", "Merged"],
+    ["closed", "Closed"],
+    ["all", "すべて"],
+  ];
+  const prStatusLabel =
+    prStatusOptions.find(([value]) => value === status)?.[1] || "Open＋Draft";
+  const prMenuIndicator = loading
+    ? "busy"
+    : error || state.error
+      ? "error"
+      : status !== "active"
+        ? "filtered"
+        : null;
+  function positionMenu() {
+    const button = menuTrigger.current;
+    const popover = menuPanel.current;
+    if (!button || !popover) return;
+    const rect = button.getBoundingClientRect();
+    const right = Math.max(8, window.innerWidth - rect.right);
+    popover.style.top = `${Math.round(rect.bottom + 6)}px`;
+    popover.style.right = `${Math.round(right)}px`;
+  }
   return (
     <div className="pr-workspace" hidden={!active}>
-      <header
-        className={`pr-header${searchOpen || query ? " search-open" : ""}`}
-      >
-        <div className="header-title">
-          <h1 className="atlas-title">gh-atlas<span className="sr-only"> / PR一覧</span></h1>
-          {repoControls}
-          <details className="pr-mobile-status">
-            <summary aria-label="PR一覧の更新状況">
-              <span>PR一覧</span>
-              <small role="status">
-                {loading
-                  ? "更新中…"
-                  : error
-                    ? "更新失敗"
-                    : summary
-                      ? "更新完了"
-                      : "未取得"}{" "}
-                ▾
-              </small>
-            </summary>
-            <div className="pr-status-popover">
-              <span>
-                {snapshot?.demo ? "合成データ · " : ""}
-                {summary ? (
-                  <>
-                    状態確認 <Updated value={summary.checkedAt} /> JST
-                  </>
-                ) : (
-                  "状態を取得しています"
-                )}
-              </span>
-              <button disabled={loading} onClick={refresh}>
-                <SyncIcon size={16} /> {loading ? "取得中…" : "更新"}
-              </button>
-            </div>
-          </details>
+      <header className="app-header pr-header">
+        <div className="header-primary">
+          <h1 className="atlas-title">
+            gh-atlas<span className="sr-only"> / PR一覧</span>
+          </h1>
+          {repoSelect}
           <ViewSwitch mode={mode} onChange={onModeChange} />
         </div>
-        <details className="pr-shortcuts">
-          <summary>キー操作</summary>
-          <p>
-            ↑↓ / Ctrl+N・P: PRを選択 / / : 検索 / Enter: 詳細へ / O: GitHub / D:
-            Draft／Open確認 / M: マージ確認 / C: Close確認 / ⌘Enter /
-            Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え
-          </p>
-        </details>
-        <button
-          className="pr-mobile-search"
-          aria-label={
-            query
-              ? "検索を解除して閉じる"
-              : searchOpen
-                ? "検索欄を閉じる"
-                : "PRを検索"
-          }
-          aria-expanded={Boolean(searchOpen || query)}
-          aria-controls="pr-search-field"
-          onClick={() => {
-            if (searchOpen || query) {
-              setSearchOpen(false);
-              setQuery("");
-            } else {
-              setSearchOpen(true);
-              requestAnimationFrame(() => search.current?.focus());
-            }
+        <div className="header-secondary">
+          <div className="pr-search">
+            <div className="header-search-input">
+              <SearchIcon size={15} aria-hidden="true" />
+              <input
+                ref={search}
+                id="pr-search-field"
+                type="search"
+                placeholder="PR番号・タイトル・作成者で検索"
+                aria-label="PRを検索"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <kbd aria-hidden="true">/</kbd>
+            </div>
+          </div>
+          <button
+            ref={menuTrigger}
+            type="button"
+            className="header-menu-trigger"
+            popoverTarget="pr-status-panel"
+            aria-keyshortcuts="Meta+K"
+            onClick={positionMenu}
+            aria-label={`その他のメニュー（表示：${prStatusLabel}）`}
+            title="表示状態・更新・リポジトリ管理・キー操作"
+          >
+            <KebabHorizontalIcon size={16} aria-hidden="true" />
+            {prMenuIndicator && (
+              <span
+                className={`menu-indicator ${prMenuIndicator}`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        </div>
+        <div
+          className="header-menu-panel pr-menu-panel"
+          id="pr-status-panel"
+          popover="auto"
+          ref={menuPanel}
+          role="dialog"
+          aria-label="その他のメニュー"
+          onBeforeToggle={(event) => {
+            if (event.newState === "open") positionMenu();
           }}
         >
-          <SearchIcon size={18} />
-          {query && <span className="pr-search-active" />}
-        </button>
-        <div className="pr-search">
-          <input
-            ref={search}
-            id="pr-search-field"
-            type="search"
-            placeholder="PR番号・タイトル・作成者で検索"
-            aria-label="PRを検索"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <kbd>/</kbd>
+          <h2>表示状態</h2>
+          <div className="status-options" role="group" aria-label="PR状態">
+            {prStatusOptions.map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={status === value}
+                onClick={() => {
+                  setStatus(value);
+                  menuPanel.current?.hidePopover();
+                  menuTrigger.current?.focus();
+                }}
+              >
+                <CheckIcon size={16} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="status-refresh">
+            <button
+              type="button"
+              className="status-action"
+              disabled={loading}
+              onClick={refresh}
+            >
+              <SyncIcon size={16} aria-hidden="true" />
+              {loading ? "取得中…" : "更新"}
+            </button>
+            <p className="muted">
+              {snapshot?.demo ? "合成データ · " : ""}
+              {summary ? (
+                <>
+                  状態確認 <Updated value={summary.checkedAt} /> JST
+                </>
+              ) : (
+                "状態を取得しています"
+              )}
+            </p>
+          </div>
+          {repoManage && (
+            <button
+              type="button"
+              className="status-action"
+              disabled={repoManage.disabled}
+              aria-expanded={repoManage.open}
+              onClick={() => {
+                menuPanel.current?.hidePopover();
+                repoManage.toggle();
+              }}
+            >
+              <GearIcon size={16} aria-hidden="true" />
+              <span className="menu-action-label">リポジトリ管理</span>
+              <span className="menu-action-meta">
+                {repoManage.writable ? "編集可" : "読み取り専用"}
+              </span>
+            </button>
+          )}
+          <details className="other-statuses pr-menu-shortcuts">
+            <summary>キー操作</summary>
+            <p className="muted">
+              ↑↓ / Ctrl+N・P: PRを選択 / / : 検索 / Enter: 詳細へ / O: GitHub /
+              D: Draft／Open確認 / M: マージ確認 / C: Close確認 / ⌘Enter /
+              Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え /
+              ⌘K: その他のメニュー / メニュー内の ↑↓・Ctrl+N・P: 項目移動 /
+              ⌘⇧K: リポジトリ選択
+            </p>
+          </details>
         </div>
-        <button
-          className="pr-refresh"
-          aria-label={loading ? "PR情報を取得中" : "PR情報を更新"}
-          disabled={loading}
-          onClick={refresh}
-        >
-          <SyncIcon size={16} /> <span>{loading ? "取得中…" : "更新"}</span>
-        </button>
       </header>
       <div className="pr-filter-bar">
-        <label>
-          表示{" "}
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            aria-label="PR状態"
-          >
-            <option value="active">Open＋Draft</option>
-            <option value="open">Open</option>
-            <option value="draft">Draft</option>
-            <option value="merged">Merged</option>
-            <option value="closed">Closed</option>
-            <option value="all">すべて</option>
-          </select>
-        </label>
-        <span>{prs.length}件</span>
+        <span>
+          {prs.length}件{status !== "active" ? `（${prStatusLabel}）` : ""}
+        </span>
         <span className="muted pr-key-hint">
           ↑↓ 選択 · Enter 詳細 · O GitHub · V 切替
         </span>
