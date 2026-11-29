@@ -29,7 +29,8 @@ test("registered cache reads survive a GitHub outage; refresh and writes still v
     route(
       new Request(origin + "/api/repos/" + repo + resource, {
         method,
-        headers: { origin },
+        headers: { origin, "content-type": "application/json" },
+        ...(method === "PATCH" ? { body: '{"writable":true}' } : {}),
       }),
       { DB },
       {},

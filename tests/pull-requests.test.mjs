@@ -468,3 +468,21 @@ test("only PR detail queries and returns Markdown bodies", async () => {
   assert.equal(detail.pr.body, body);
   assert.equal(detail.pr.reviews[0].body, review);
 });
+
+test("PR writes reject an incomplete UTF-8 sequence after valid JSON", async () => {
+  const f = fixture();
+  const json = new TextEncoder().encode(JSON.stringify(input));
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(json);
+      controller.enqueue(Uint8Array.of(0xe3, 0x81));
+      controller.close();
+    },
+  });
+  const response = await pullRequestApi(
+    req("/202/merge", { ...post(), body, duplex: "half" }),
+    f.service,
+  );
+  assert.equal(response.status, 400);
+  assert.equal(f.writes.length, 0);
+});

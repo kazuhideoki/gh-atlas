@@ -9,6 +9,9 @@ export class GitHubError extends Error {
   }
 }
 
+// GraphQL ignores a BOM, commas, whitespace and line comments between tokens.
+const ignoredGraphqlPrefix = /^(?:[\uFEFF, \t\r\n]|#[^\r\n]*)*/;
+
 export function githubRequest(
   token,
   repo,
@@ -22,12 +25,35 @@ export function githubRequest(
     // Writes stay within the fixed repository and the task-map's issue operations.
     const prefix = "/repos/" + repo + "/";
     const relative = path.startsWith(prefix) ? path.slice(prefix.length) : "";
-    const mutation =
-      path === "/graphql" && /^\s*mutation\b/.test(body?.query || "");
-    if ((method || mutation) && !writable)
-      throw new GitHubError("read-only", 403);
-    if (mutation && !/^mutation TaskMap(?:Draft|Close)\(/.test(body.query))
-      throw new GitHubError("request");
+    const graphql = path === "/graphql";
+    let mutation = false;
+    if (graphql) {
+      if (typeof body?.query !== "string" || body.operationName != null)
+        throw new GitHubError("request");
+      const query = body.query.replace(ignoredGraphqlPrefix, "");
+      mutation = /^mutation\b/.test(query);
+      if (!mutation && !/^(?:query\b|\{)/.test(query))
+        throw new GitHubError("request");
+      if (mutation) {
+        if (!writable) throw new GitHubError("read-only", 403);
+        const operation = query
+          .slice("mutation".length)
+          .replace(ignoredGraphqlPrefix, "");
+        const name = operation.match(/^[_A-Za-z][_0-9A-Za-z]*/)?.[0];
+        if (
+          !["TaskMapDraft", "TaskMapClose"].includes(name) ||
+          !operation
+            .slice(name.length)
+            .replace(ignoredGraphqlPrefix, "")
+            .startsWith("(")
+        )
+          throw new GitHubError("request");
+      }
+      // The adapter sends no operation selector. GitHub requires one for documents
+      // with multiple operations, so a later definition cannot be selected.
+      body = { query: body.query, variables: body.variables };
+    }
+    if (method && !writable) throw new GitHubError("read-only", 403);
     const createLabel =
       relative === "labels" &&
       method === "POST" &&
@@ -100,7 +126,7 @@ export function githubRequest(
       !createLabel &&
       !startLabel &&
       !statusLabelRemoval &&
-      !(path === "/graphql" && body && !method) &&
+      !(graphql && !method) &&
       !(path.startsWith("/repos/") && !body && !method)
     )
       throw new GitHubError("request");
@@ -121,16 +147,16 @@ export function githubRequest(
         redirect: "manual",
       });
     } catch (error) {
-      if (error.name === "TimeoutError" || Date.now() >= deadline)
+      if (error?.name === "TimeoutError" || Date.now() >= deadline)
         throw new GitHubError("timeout");
       // エラー本文にはヘッダー値が含まれ得るため、固定の分類だけ記録する。
-      const cause = /illegal invocation/i.test(error.message)
+      const cause = /illegal invocation/i.test(error?.message)
         ? "illegal-invocation"
-        : /header|character|ByteString/i.test(error.message)
+        : /header|character|ByteString/i.test(error?.message)
           ? "invalid-header"
-          : /AbortSignal|timeout.*function/i.test(error.message)
+          : /AbortSignal|timeout.*function/i.test(error?.message)
             ? "unsupported-timeout"
-            : /redirect/i.test(error.message)
+            : /redirect/i.test(error?.message)
               ? "redirect"
               : "fetch-failed";
       console.error("task-map GitHub transport", cause);
@@ -152,7 +178,7 @@ export function githubRequest(
     try {
       data = await response.json();
     } catch (error) {
-      if (error.name === "TimeoutError" || Date.now() >= deadline)
+      if (error?.name === "TimeoutError" || Date.now() >= deadline)
         throw new GitHubError("timeout");
       throw new GitHubError("upstream");
     }
@@ -175,10 +201,7 @@ export function githubRequest(
         )
       )
         throw new GitHubError("ci-permission", 403);
-      if (
-        data.errors.some((e) => e.type === "FORBIDDEN") &&
-        /^mutation TaskMap(?:Draft|Close)\(/.test(body?.query || "")
-      )
+      if (data.errors.some((e) => e.type === "FORBIDDEN") && mutation)
         throw new GitHubError("pull-request-permission", 403);
       // Classify fields, never log response messages, headers or credentials.
       console.error(

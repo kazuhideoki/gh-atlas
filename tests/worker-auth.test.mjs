@@ -90,6 +90,12 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     GITHUB_CLIENT_SECRET: "test-secret",
   };
   let owner = 123;
+  let repoResponse = () =>
+    Response.json({
+      id: 1,
+      full_name: "test/repo",
+      permissions: { push: true },
+    });
   const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "https://github.com/login/oauth/access_token") {
       const body = JSON.parse(options.body);
@@ -102,8 +108,9 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     assert.equal(options.headers.Authorization, "Bearer " + githubToken);
     if (url === "https://api.github.com/user")
       return Response.json({ id: owner });
-    assert.equal(url, "https://api.github.com/repos/test/repo");
-    return Response.json({ id: 1, full_name: "test/repo" });
+    assert.match(url, /^https:\/\/api\.github\.com\/repos\/test\//);
+    assert.equal(options.redirect, "manual");
+    return repoResponse();
   });
   async function call(path, init = {}, bindings = env) {
     const response = await worker.fetch(
@@ -146,6 +153,19 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     (await exchange(undefined, { Origin: "https://foreign.example" })).status,
     403,
   );
+  for (const [body, type, status] of [
+    ["{", "application/json", 400],
+    ["{}", "application/jsonp", 400],
+    [" ".repeat(4097), "application/json", 413],
+  ]) {
+    const response = await call("/api/auth/exchange", {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": type },
+      body,
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("X-Atlas-Auth"), null);
+  }
   assert.equal(upstream.mock.callCount(), 0);
 
   assert.equal(
@@ -161,7 +181,9 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     0,
   );
   owner = 123;
-  const accepted = await exchange();
+  const accepted = await exchange(undefined, {
+    "Content-Type": "Application/JSON; charset=utf-8",
+  });
   assert.equal(accepted.status, 200);
   assert.deepEqual(await accepted.json(), { ok: true });
   const setCookie = accepted.headers.get("Set-Cookie");
@@ -196,6 +218,66 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   });
   assert.equal(snapshot.status, 200);
   assert.equal(snapshot.headers.get("X-Atlas-Repo"), "test/repo");
+
+  const register = (repo) =>
+    call("/api/repos", post({ repo }, { Cookie: cookie }));
+  const configure = (body) =>
+    call("/api/repos/test/repo", {
+      method: "PATCH",
+      headers: {
+        Origin: origin,
+        Cookie: cookie,
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body,
+    });
+  const callsBeforeInvalid = upstream.mock.callCount();
+  for (const [body, status] of [
+    ["{", 400],
+    [JSON.stringify({ repo: "test/.." }), 400],
+    [JSON.stringify({ repo: "test/" + "海".repeat(700) }), 413],
+  ]) {
+    const response = await call("/api/repos", {
+      ...post({}, { Cookie: cookie }),
+      body,
+    });
+    assert.equal(response.status, status);
+  }
+  assert.equal((await configure("{")).status, 400);
+  assert.equal((await configure(" ".repeat(1025))).status, 413);
+  assert.equal(upstream.mock.callCount(), callsBeforeInvalid);
+  assert.equal((await configure('{"writable":true}')).status, 200);
+  assert.deepEqual(await (await register("  test/repo  ")).json(), {
+    repo: "test/repo",
+  });
+
+  for (const [upstreamStatus, expected] of [
+    [301, 409],
+    [401, 403],
+    [500, 502],
+  ]) {
+    repoResponse = () =>
+      new Response("private", {
+        status: upstreamStatus,
+        headers: { Location: "https://api.github.com/repositories/1" },
+      });
+    const response = await register("test/repo");
+    assert.equal(response.status, expected);
+    assert.equal(response.headers.get("Location"), null);
+    assert.equal(response.headers.get("X-Atlas-Auth"), null);
+    assert.ok((await response.json()).error);
+  }
+  repoResponse = () => new Response(null, { status: 401 });
+  assert.equal((await configure('{"writable":false}')).status, 403);
+  repoResponse = () => Response.json({ id: 1, full_name: "test/renamed" });
+  const renamed = await register("test/renamed");
+  assert.equal(renamed.status, 409);
+  assert.match((await renamed.json()).error, /test\/repo.*test\/renamed/);
+  repoResponse = () => Response.json({ id: 2, full_name: "test/repo" });
+  assert.equal((await register("test/repo")).status, 409);
+  assert.deepEqual(await (await repos({ Cookie: cookie })).json(), {
+    repos: [{ repo: "test/repo", writable: 1 }],
+  });
 
   sqlite.prepare("UPDATE atlas_sessions SET expires = 0").run();
   const expired = await repos({ Cookie: cookie });
