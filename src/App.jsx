@@ -1353,7 +1353,8 @@ function MapApp({ repo, repoSelect, repoManage }) {
     if (event.metaKey || event.altKey) return;
     const onMap = event.target === canvasRef.current;
     const key = direction(event);
-    if (onMap && key) {
+    // 初回表示でまだ操作要素にフォーカスがない場合もカードへ移動する。
+    if (key && nodes.length > 0 && (onMap || event.target === document.body)) {
       event.preventDefault();
       event.stopPropagation();
       const next = navigate(nodes, activeId, key);
