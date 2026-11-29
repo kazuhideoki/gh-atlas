@@ -2,27 +2,27 @@ const pageRepo = new URLSearchParams(location.search).get("repo");
 const lifetime = new AbortController();
 addEventListener("pagehide", () => lifetime.abort(), { once: true });
 export let pendingWrites = 0;
-const sessionKey = "gh-atlas-session";
-export function currentSession() {
-  const legacy = sessionStorage.getItem(sessionKey);
-  if (legacy) {
-    if (!localStorage.getItem(sessionKey))
-      localStorage.setItem(sessionKey, legacy);
-    sessionStorage.removeItem(sessionKey);
-  }
-  return localStorage.getItem(sessionKey);
-}
+localStorage.removeItem("gh-atlas-session");
+sessionStorage.removeItem("gh-atlas-session");
+
+let signedIn = false;
 export async function atlasRequest(path, options = {}) {
-  const headers = new Headers(options.headers);
-  const session = currentSession();
-  if (session) headers.set("X-Atlas-Session", session);
   const response = await window.fetch(path, {
     ...options,
-    headers,
     cache: "no-store",
   });
-  if (response.status === 401 && session && currentSession() === session) {
-    localStorage.removeItem(sessionKey);
+  if (
+    path === "/api/repos" &&
+    (!options.method || options.method === "GET") &&
+    response.ok
+  )
+    signedIn = true;
+  if (
+    signedIn &&
+    response.status === 401 &&
+    response.headers.get("X-Atlas-Auth") === "required"
+  ) {
+    signedIn = false;
     location.reload();
   }
   return response;

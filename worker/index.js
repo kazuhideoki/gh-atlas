@@ -1,48 +1,47 @@
-import { contentPolicy } from "./content-policy.js";
+import { securityHeaders } from "./content-policy.js";
+import { json } from "./http.js";
 import { prepareDatabase } from "./schema.js";
 import { route } from "./router.js";
 
-async function dispatch(request, env, ctx) {
-  // Sites dispatch enforces owner-only access for every route, including assets
-  // and API. Do not deploy this Worker behind a public route/alternate origin.
-  if (new URL(request.url).pathname.startsWith("/api/"))
-    return prepareDatabase(env.DB)
-      .then(() => route(request, env, ctx))
-      .catch(() =>
-        Response.json({ error: "処理を完了できませんでした" }, { status: 503 }),
-      );
-  if (!["GET", "HEAD"].includes(request.method))
-    return new Response("Method not allowed", { status: 405 });
-  if (new URL(request.url).pathname === "/callback") {
-    return env.ASSETS.fetch(
-      new Request(new URL("/", request.url), {
-        headers: { accept: "text/html" },
-      }),
-    );
-  }
-  const response = await env.ASSETS.fetch(request);
-  const acceptsHtml = request.headers.get("accept")?.includes("text/html");
+export function createWorker(assets) {
+  const index = assets.get("/index.html");
 
-  if (
-    response.status !== 404 ||
-    !acceptsHtml ||
-    !["GET", "HEAD"].includes(request.method)
-  ) {
-    return response;
-  }
+  return {
+    async fetch(request, env, ctx) {
+      const { pathname } = new URL(request.url);
+      // Sites dispatch enforces owner-only access before invoking the Worker.
+      if (pathname.startsWith("/api/")) {
+        try {
+          await prepareDatabase(env.DB);
+          return await route(request, env, ctx);
+        } catch {
+          return json({ error: "処理を完了できませんでした" }, 503);
+        }
+      }
 
-  const indexUrl = new URL(request.url);
-  indexUrl.pathname = "/";
-  indexUrl.search = "";
-  return env.ASSETS.fetch(new Request(indexUrl, request));
+      const response = (body, status, headers = {}) =>
+        new Response(request.method === "HEAD" ? null : body, {
+          status,
+          headers: { ...securityHeaders, ...headers },
+        });
+      if (!["GET", "HEAD"].includes(request.method))
+        return response("Method not allowed", 405, { Allow: "GET, HEAD" });
+
+      const asset =
+        pathname === "/" || pathname === "/callback"
+          ? index
+          : (assets.get(pathname) ??
+            (request.headers.get("Accept")?.includes("text/html")
+              ? index
+              : null));
+      if (!asset) return response("Not found", 404);
+      return response(asset.body, 200, {
+        "Content-Type": asset.type,
+        "Cache-Control":
+          asset.type === "text/html"
+            ? "private, no-store"
+            : "private, max-age=31536000, immutable",
+      });
+    },
+  };
 }
-export default {
-  async fetch(request, env, ctx) {
-    const result = await dispatch(request, env, ctx);
-    if (!result.headers.get("content-type")?.includes("text/html"))
-      return result;
-    const response = new Response(result.body, result);
-    response.headers.set("Content-Security-Policy", contentPolicy);
-    return response;
-  },
-};

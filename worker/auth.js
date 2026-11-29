@@ -1,9 +1,15 @@
+import { json } from "./http.js";
+import { readSession, sessionCookie, sessionMaxAge } from "./session-cookie.js";
+
 const encode = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const decode = (text) =>
   Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 const utf8 = new TextEncoder();
-const digest = async (text) =>
-  encode(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+// The cookie namespace invalidates sessions issued before the migration.
+const digest = async (session) =>
+  encode(
+    await crypto.subtle.digest("SHA-256", utf8.encode("cookie:" + session)),
+  );
 const encryptionKey = (env) =>
   crypto.subtle.importKey(
     "raw",
@@ -12,14 +18,14 @@ const encryptionKey = (env) =>
     false,
     ["encrypt", "decrypt"],
   );
-export const json = (data, status = 200) =>
-  Response.json(data, {
-    status,
-    headers: {
-      "Cache-Control": "private, no-store",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
+export function authConfigured(env) {
+  return (
+    typeof env.GH_ATLAS_OWNER_ID === "string" &&
+    /^[1-9][0-9]*$/.test(env.GH_ATLAS_OWNER_ID) &&
+    typeof env.GH_ATLAS_SECRET === "string" &&
+    /^[A-Za-z0-9+/]{43}=$/.test(env.GH_ATLAS_SECRET)
+  );
+}
 export function github(token, path) {
   return fetch("https://api.github.com" + path, {
     headers: {
@@ -31,8 +37,8 @@ export function github(token, path) {
   });
 }
 export async function authenticate(request, env) {
-  const session = request.headers.get("X-Atlas-Session");
-  if (!session || !/^[a-f0-9-]{36}$/.test(session)) return null;
+  const session = readSession(request.headers);
+  if (!session) return null;
   const row = await env.DB.prepare(
     "SELECT secret FROM atlas_sessions WHERE digest=? AND owner=? AND expires>?",
   )
@@ -48,10 +54,23 @@ export async function authenticate(request, env) {
     ),
   );
 }
+export async function logout(request, env) {
+  const session = readSession(request.headers);
+  if (session) {
+    await env.DB.prepare(
+      "DELETE FROM atlas_sessions WHERE digest=? AND owner=?",
+    )
+      .bind(await digest(session), env.GH_ATLAS_OWNER_ID)
+      .run();
+  }
+  return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
+}
+
 export async function exchange(request, env) {
-  const { code, verifier } = await request.json();
+  const { code, verifier } = (await request.json().catch(() => null)) ?? {};
   if (
     typeof code !== "string" ||
+    !code ||
     typeof verifier !== "string" ||
     !/^[\w-]{43}$/.test(verifier)
   )
@@ -85,14 +104,20 @@ export async function exchange(request, env) {
   );
   const session = crypto.randomUUID();
   const now = Date.now();
+  const maxAge =
+    Number.isFinite(grant.expires_in) && grant.expires_in > 0
+      ? Math.min(Math.floor(grant.expires_in), sessionMaxAge)
+      : sessionMaxAge;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM atlas_sessions WHERE expires<=?").bind(now),
     env.DB.prepare("INSERT INTO atlas_sessions VALUES(?,?,?,?)").bind(
       await digest(session),
       env.GH_ATLAS_OWNER_ID,
       encode(iv) + "." + encode(cipher),
-      now + 1000 * Math.min(grant.expires_in || 28800, 28800),
+      now + 1000 * maxAge,
     ),
   ]);
-  return json({ session });
+  return json({ ok: true }, 200, {
+    "Set-Cookie": sessionCookie(session, maxAge),
+  });
 }
