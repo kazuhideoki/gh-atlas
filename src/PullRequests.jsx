@@ -688,6 +688,19 @@ export default function PullRequests({
               </span>
             </button>
           )}
+          {repoManage && (
+            <button
+              type="button"
+              className="status-action"
+              onClick={() => {
+                menuPanel.current.hidePopover();
+                menuTrigger.current.focus();
+                repoManage.openRegistration();
+              }}
+            >
+              Skill・Hook の登録
+            </button>
+          )}
           <details className="other-statuses pr-menu-shortcuts">
             <summary>キー操作</summary>
             <p className="muted">

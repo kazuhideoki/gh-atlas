@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
+import { RegistrationDialog } from "./RegistrationDialog.jsx";
 import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";
 import { atlasRequest, pendingWrites } from "./atlas-api.js";
@@ -155,6 +156,7 @@ export function Workspace() {
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [writing, setWriting] = useState(false);
+  const [registration, setRegistration] = useState(false);
   const session = repos !== null;
   const selected = repos?.find((row) => row.repo === requested);
   async function run(action) {
@@ -217,6 +219,7 @@ export function Workspace() {
   ) : null;
   const repoManage = session
     ? {
+        openRegistration: () => setRegistration(true),
         open: editing,
         disabled: busy || writing,
         writable: Boolean(selected?.writable),
@@ -228,6 +231,9 @@ export function Workspace() {
       {!selected && (
         <header className="atlas-bar">
           <strong>gh-atlas</strong>
+          <button onClick={() => setRegistration(true)}>
+            Skill・Hook の登録
+          </button>
           {session && (
             <div className="atlas-controls">
               {repoSelect}
@@ -314,10 +320,18 @@ export function Workspace() {
               </button>
             </div>
           ))}
+          {selected && (
+            <button onClick={() => setRegistration(true)}>
+              Skill・Hook の登録
+            </button>
+          )}
           <button type="button" disabled={busy || writing} onClick={logout}>
             ログアウト
           </button>
         </section>
+      )}
+      {registration && (
+        <RegistrationDialog close={() => setRegistration(false)} />
       )}
       {selected && (
         <App

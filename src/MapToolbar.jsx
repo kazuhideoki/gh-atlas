@@ -197,6 +197,19 @@ export default function MapToolbar({
             </span>
           </button>
         )}
+        {repoManage && (
+          <button
+            type="button"
+            className="status-action"
+            onClick={() => {
+              panel.current.hidePopover();
+              trigger.current.focus();
+              repoManage.openRegistration();
+            }}
+          >
+            Skill・Hook の登録
+          </button>
+        )}
         <button
           type="button"
           className="status-action"

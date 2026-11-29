@@ -33,3 +33,22 @@ npm run build
 Sites のソースにこのリポジトリの内容を反映し、デプロイ用 checkout の .openai/hosting.json に Site の project_id を設定します。ビルド時にクライアントの成果物を Worker に含め、HTML と静的ファイルにもセキュリティヘッダが付くようにします。Worker と .openai の manifest・Drizzle migrations を Sites 用アーカイブとして所有者限定でデプロイします。
 
 `SITES_PROJECT_ID` を設定して `npm run package:sites` を実行すると、上記の構成で `dist/gh-atlas.tar.gz` を生成できます。
+
+## エージェントに Skill・Hook を登録する
+
+マップとPR一覧の右上の「⋯」から「Skill・Hook の登録」を開き、エージェントと登録範囲を選ぶと、手元で実行するコマンドをコピーできます。Sitesを読み取り専用で利用していても、エージェントは手元のGitHub認証と権限で操作します。
+
+`gh skill install` 対応のGitHub CLI、Node.js 22.13以降、認証済みの `gh` を用意します。拡張の初回導入は `gh extension install kazuhideoki/gh-atlas`、導入済みなら `gh extension upgrade gh-atlas` で更新します。
+
+```sh
+gh atlas setup --agent codex --scope user
+```
+
+エージェントは `codex`、`claude-code`、`antigravity` から選びます。`user` はユーザー全体、`project` は実行したGitリポジトリへの登録です。Codexは `/hooks` でHookを確認して信頼します。個別に導入する例（対象リポジトリ内で実行）:
+
+```sh
+gh skill install kazuhideoki/gh-atlas gh-atlas-issues --agent claude-code --scope project
+gh atlas hook install --agent claude-code --scope project
+```
+
+新しい会話で「この計画を親子Issueに分けて。まずは案だけ」と頼み、案が決まったら登録を依頼します。マップには親子カードと依存の矢印・理由が表示されます。Issue詳細の着手文面を対象リポジトリの会話に貼って送ると、Hookが `atlas:started` を付けます。

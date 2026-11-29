@@ -2478,3 +2478,46 @@ main > .warning {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.registration-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 88dvh;
+  overflow: auto;
+}
+.registration-dialog fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.registration-dialog legend {
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+.registration-dialog .view-switch {
+  flex-wrap: wrap;
+}
+.registration-dialog details {
+  margin-top: 1rem;
+}
+.registration-command {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  background: #f3f5f7;
+  color: #24292f;
+  border-radius: 0.4rem;
+}
+.registration-command code {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.registration-command small:not(:empty) {
+  flex-basis: 100%;
+}
+.registration-command small:empty {
+  display: none;
+}
