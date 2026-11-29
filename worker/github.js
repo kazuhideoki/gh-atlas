@@ -1,3 +1,5 @@
+import { validIssueTitle } from "../lib/issue-title.mjs";
+
 // This adapter has no Node imports and never returns GitHub response bodies in errors.
 export class GitHubError extends Error {
   constructor(code, status) {
@@ -193,4 +195,3 @@ export function githubRequest(
     return data;
   };
 }
-import { validIssueTitle } from "../lib/issue-title.mjs";

@@ -776,7 +776,8 @@ main {
   place-items: center;
   overflow: hidden;
   border-radius: inherit;
-  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-family:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   font-size: 156px;
   line-height: 1;
   opacity: 0.16;

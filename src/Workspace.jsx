@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
 import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";

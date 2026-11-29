@@ -155,8 +155,11 @@ test("Draft API enforces CSRF and exact inputs before the mutation boundary", as
   assert.equal(writes, 1);
 });
 test("Sites classifies draft write permission failures", async () => {
-  const request = githubRequest("synthetic", "example/project", true, async () =>
-    Response.json({ errors: [{ type: "FORBIDDEN" }] }),
+  const request = githubRequest(
+    "synthetic",
+    "example/project",
+    true,
+    async () => Response.json({ errors: [{ type: "FORBIDDEN" }] }),
   );
   await assert.rejects(
     request("/graphql", {

@@ -60,23 +60,28 @@ test("GitHub adapter adds and removes with numeric ID and confirms readback", as
     labels: [],
     html_url: `https://github.com/${repo}/issues/${n}`,
   });
-  const request = githubRequest("fake", "example/project", true, async (url, options) => {
-    const path = new URL(url).pathname;
-    if (options.method === "POST" || options.method === "DELETE") {
-      writes.push({
-        path,
-        method: options.method,
-        body: options.body && JSON.parse(options.body),
-      });
-      present = options.method === "POST";
-      return present
-        ? Response.json(raw(2))
-        : new Response(null, { status: 204 });
-    }
-    if (path.endsWith("blocked_by"))
-      return Response.json(present ? [raw(2)] : []);
-    return Response.json(raw(Number(path.split("/").at(-1))));
-  });
+  const request = githubRequest(
+    "fake",
+    "example/project",
+    true,
+    async (url, options) => {
+      const path = new URL(url).pathname;
+      if (options.method === "POST" || options.method === "DELETE") {
+        writes.push({
+          path,
+          method: options.method,
+          body: options.body && JSON.parse(options.body),
+        });
+        present = options.method === "POST";
+        return present
+          ? Response.json(raw(2))
+          : new Response(null, { status: 204 });
+      }
+      if (path.endsWith("blocked_by"))
+        return Response.json(present ? [raw(2)] : []);
+      return Response.json(raw(Number(path.split("/").at(-1))));
+    },
+  );
   const added = await editDependency(snapshot(), input(), request);
   assert.deepEqual(added.dependencies.at(-1), { source: id(3), target: id(2) });
   assert.deepEqual(writes[0].body, { issue_id: 1002 });
@@ -147,7 +152,8 @@ test("hosted edits verify live prerequisite chains before writing", async () => 
       }
       return [];
     };
-    const api = createApi({ repo: "example/project",
+    const api = createApi({
+      repo: "example/project",
       changeDependency: (s, i) => editDependency(s, i, request),
       store: {
         read: async () => ({ snapshot: JSON.stringify(saved) }),

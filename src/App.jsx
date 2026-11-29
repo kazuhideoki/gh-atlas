@@ -1,4 +1,4 @@
-import {repoFetch} from "./atlas-api.js";
+import { repoFetch } from "./atlas-api.js";
 import IssueClose from "./IssueClose.jsx";
 import IssueTitle from "./IssueTitle.jsx";
 import { leadingIssueEmoji } from "../lib/issue-title.mjs";
@@ -18,13 +18,7 @@ import {
   DependencyConnection,
   DependencyGuide,
 } from "./DependencyConnection.jsx";
-import React, {
-  useState,
-  useEffect,
-  useMemo,
-  useCallback,
-  useRef,
-} from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -647,10 +641,13 @@ function MapApp({ repoSelect, repoManage }) {
           document.visibilityState === "visible"
         ) {
           // The shared server lease deduplicates requests from tabs/devices.
-          await repoFetch(`/api/refresh?automatic=1${resume ? "&resume=1" : ""}`, {
-            method: "POST",
-            headers: { "X-Task-Map": "refresh" },
-          });
+          await repoFetch(
+            `/api/refresh?automatic=1${resume ? "&resume=1" : ""}`,
+            {
+              method: "POST",
+              headers: { "X-Task-Map": "refresh" },
+            },
+          );
           return 500;
         }
         waitForRefresh = s.waitForRefresh === true;
@@ -1712,7 +1709,7 @@ function MapApp({ repoSelect, repoManage }) {
                   {issue && (
                     <>
                       <IssueStatus issue={issue} />
-                      
+
                       {!issue.dependenciesKnown && <span>依存取得不明</span>}
                     </>
                   )}

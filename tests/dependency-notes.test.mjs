@@ -156,17 +156,22 @@ test("reason saves patch only the issue body and survive a fresh read", async ()
   const { raw, snapshot } = fixture();
   let stored = writeDependencyNote(outside, repo, id(3), "別の依存理由"),
     writes = 0;
-  const request = githubRequest("fake", "example/project", true, async (url, options) => {
-    const path = new URL(url).pathname;
-    if (options.method === "PATCH") {
-      const data = JSON.parse(options.body);
-      assert.deepEqual(Object.keys(data), ["body"]);
-      stored = data.body;
-      writes++;
-    }
-    if (path.endsWith("blocked_by")) return Response.json([raw(1)]);
-    return Response.json({ ...raw(2), body: stored });
-  });
+  const request = githubRequest(
+    "fake",
+    "example/project",
+    true,
+    async (url, options) => {
+      const path = new URL(url).pathname;
+      if (options.method === "PATCH") {
+        const data = JSON.parse(options.body);
+        assert.deepEqual(Object.keys(data), ["body"]);
+        stored = data.body;
+        writes++;
+      }
+      if (path.endsWith("blocked_by")) return Response.json([raw(1)]);
+      return Response.json({ ...raw(2), body: stored });
+    },
+  );
   const multiline = reason + "\n調査は先行できる。";
   let next = await editDependency(snapshot, input(multiline), request);
   assert.equal(next.issues[1].dependencyNotes[id(1)], multiline);

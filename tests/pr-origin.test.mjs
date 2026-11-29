@@ -5,7 +5,6 @@ import {
   pullRequestAutomation,
   readPullRequestAutomation,
 } from "../lib/pr-origin.mjs";
-import { collect } from "../lib/github.mjs";
 const repo = "example/project",
   id = "0b7f36a3b6a17542fb88a953";
 const marker = `<!-- dependency-remediation:${id} -->`;
@@ -20,17 +19,18 @@ test("Dependabot is identified by its bot identity, not dependency titles or bra
     { login: "dependabot", __typename: "Bot" },
     { login: "dependabot[bot]", type: "Bot" },
   ])
-    assert.equal(pullRequestOrigin({ author }, repo), "dependabot");
+    assert.equal(pullRequestOrigin({ author }), "dependabot");
   for (const author of [
     null,
     { login: "dependabot", __typename: "User" },
     { login: "dependabot-impostor", __typename: "Bot" },
   ])
     assert.equal(
-      pullRequestOrigin(
-        { author, headRefName: "dependabot/npm/pkg", title: "Dependabot fix" },
-        repo,
-      ),
+      pullRequestOrigin({
+        author,
+        headRefName: "dependabot/npm/pkg",
+        title: "Dependabot fix",
+      }),
       null,
     );
 });
@@ -52,52 +52,45 @@ test("human-created PRs detect bot-authored commits in the middle and retain mul
       commit("kazuhideoki"),
     ]),
   };
-  assert.deepEqual(pullRequestAutomation(pr, repo), [
-    "dependabot",
-    "github-actions",
-  ]);
-  assert.deepEqual(pullRequestAutomation({ ...ci, ...pr }, repo), [
+  assert.deepEqual(pullRequestAutomation(pr), ["dependabot", "github-actions"]);
+  assert.deepEqual(pullRequestAutomation({ ...ci, ...pr }), [
     "dependabot",
     "github-actions",
   ]);
   assert.deepEqual(
-    pullRequestAutomation(
-      { author: { login: "github-actions", __typename: "Bot" } },
-      repo,
-    ),
+    pullRequestAutomation({
+      author: { login: "github-actions", __typename: "Bot" },
+    }),
     ["github-actions"],
   );
 });
 test("automation detection ignores free-form Git authors, committer-only data and CI check results", () => {
   assert.deepEqual(
-    pullRequestAutomation(
-      {
-        author: human,
-        commits: {
-          nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }],
-        },
-        automationCommits: page([
-          commit("dependabot"),
-          commit("github-actions-impostor"),
-          {
-            commit: {
-              author: {
-                name: "dependabot[bot]",
-                email: "dependabot[bot]@users.noreply.github.com",
-                user: null,
-              },
-            },
-          },
-          {
-            commit: {
-              author: { user: human },
-              committer: { user: { login: "github-actions[bot]" } },
-            },
-          },
-        ]),
+    pullRequestAutomation({
+      author: human,
+      commits: {
+        nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }],
       },
-      repo,
-    ),
+      automationCommits: page([
+        commit("dependabot"),
+        commit("github-actions-impostor"),
+        {
+          commit: {
+            author: {
+              name: "dependabot[bot]",
+              email: "dependabot[bot]@users.noreply.github.com",
+              user: null,
+            },
+          },
+        },
+        {
+          commit: {
+            author: { user: human },
+            committer: { user: { login: "github-actions[bot]" } },
+          },
+        },
+      ]),
+    }),
     [],
   );
 });

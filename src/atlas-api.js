@@ -6,7 +6,8 @@ const sessionKey = "gh-atlas-session";
 export function currentSession() {
   const legacy = sessionStorage.getItem(sessionKey);
   if (legacy) {
-    if (!localStorage.getItem(sessionKey)) localStorage.setItem(sessionKey, legacy);
+    if (!localStorage.getItem(sessionKey))
+      localStorage.setItem(sessionKey, legacy);
     sessionStorage.removeItem(sessionKey);
   }
   return localStorage.getItem(sessionKey);

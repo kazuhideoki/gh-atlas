@@ -1,5 +1,5 @@
-import {repoFetch} from "./atlas-api.js";
-import React, { useEffect, useRef, useState } from "react";
+import { repoFetch } from "./atlas-api.js";
+import { useEffect, useRef, useState } from "react";
 import { closeBlockReason } from "../lib/pr-close.mjs";
 import { draftBlockReason } from "../lib/pr-draft.mjs";
 import { prActionShortcut } from "../lib/pr-shortcuts.mjs";

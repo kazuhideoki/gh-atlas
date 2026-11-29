@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { dependencyReason, maxReasonLength } from "../lib/dependency-notes.mjs";
 
 export default function DependencyReason({ pair, issues, onSave, busy }) {

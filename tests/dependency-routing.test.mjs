@@ -765,9 +765,11 @@ test("standalone collection dependencies use reserved internal lanes", () => {
     target: String(i + 1),
   }));
   const routes = dependencyRoutes(nodes, edges);
-  for (const route of routes.values())
-    assertBetween(route.laneX, 430, 556);
-  assertSeparated([...routes.values()].map((route) => route.laneX), 0);
+  for (const route of routes.values()) assertBetween(route.laneX, 430, 556);
+  assertSeparated(
+    [...routes.values()].map((route) => route.laneX),
+    0,
+  );
 });
 
 /** 表示上のまとまりの左余白は、内部依存の本数に応じて親Issueと同様に広がる。 */
@@ -798,8 +800,18 @@ test("standalone collection reserves space for its internal dependency", () => {
 /** 他の領域を避ける探索に切り替わっても、表示上のまとまり内のカードを横切らない。 */
 test("searched standalone dependency avoids intermediate collection cards", () => {
   const nodes = [
-    { id: "other0", position: { x: 406, y: 579 }, style: { width: 279, height: 721 }, data: {} },
-    { id: "other1", position: { x: 646, y: 106 }, style: { width: 168, height: 337 }, data: {} },
+    {
+      id: "other0",
+      position: { x: 406, y: 579 },
+      style: { width: 279, height: 721 },
+      data: {},
+    },
+    {
+      id: "other1",
+      position: { x: 646, y: 106 },
+      style: { width: 168, height: 337 },
+      data: {},
+    },
     {
       id: "collection",
       type: "collection",

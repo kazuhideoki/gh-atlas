@@ -1,5 +1,5 @@
-import {repoFetch} from "./atlas-api.js";
-import React, { useRef, useState } from "react";
+import { repoFetch } from "./atlas-api.js";
+import { useRef, useState } from "react";
 
 export default function IssueStarted({
   issue,

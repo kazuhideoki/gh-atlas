@@ -10,9 +10,10 @@
     "test:sites": "node --test tests/atlas.test.mjs tests/cache-route.test.mjs tests/sites-api.test.mjs",
     "start": "node scripts/local.mjs",
     "test": "node --test tests/*.test.mjs",
-    "format": "prettier --write src lib worker scripts tests",
+    "format": "prettier --write . gh-atlas",
     "lint": "eslint .",
-    "package:sites": "npm run build && node scripts/package-sites.mjs"
+    "package:sites": "npm run build && node scripts/package-sites.mjs",
+    "format:check": "prettier --check . gh-atlas"
   },
   "dependencies": {
     "@primer/octicons-react": "^19.40.0",
@@ -27,6 +28,7 @@
     "@eslint/js": "^10.0.1",
     "esbuild": "^0.25.12",
     "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.13.0",
     "prettier": "^3.9.10"
   }

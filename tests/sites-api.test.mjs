@@ -33,9 +33,12 @@ test("GitHub deadline errors are classified during fetch and body reads", async 
       },
     }),
   ]) {
-    await assert.rejects(githubRequest("fake", "example/project", true, fetcher)("/repos/a/b"), {
-      code: "timeout",
-    });
+    await assert.rejects(
+      githubRequest("fake", "example/project", true, fetcher)("/repos/a/b"),
+      {
+        code: "timeout",
+      },
+    );
   }
 });
 function memoryStore(snapshot = null) {
@@ -97,17 +100,23 @@ test("hosted issue rename preserves issue metadata and checks the current GitHub
   };
   let githubTitle = issue.title;
   let writes = 0;
-  const request = githubRequest("fake", "example/project", true, async (url, init) => {
-    assert.equal(url, `https://api.github.com/repos/${repo}/issues/445`);
-    if (init.method === "PATCH") {
-      writes += 1;
-      const body = JSON.parse(init.body);
-      assert.deepEqual(body, { title: "新タイトル" });
-      githubTitle = body.title;
-    }
-    return Response.json({ number: 445, title: githubTitle });
-  });
-  const api = createApi({ repo: "example/project",
+  const request = githubRequest(
+    "fake",
+    "example/project",
+    true,
+    async (url, init) => {
+      assert.equal(url, `https://api.github.com/repos/${repo}/issues/445`);
+      if (init.method === "PATCH") {
+        writes += 1;
+        const body = JSON.parse(init.body);
+        assert.deepEqual(body, { title: "新タイトル" });
+        githubTitle = body.title;
+      }
+      return Response.json({ number: 445, title: githubTitle });
+    },
+  );
+  const api = createApi({
+    repo: "example/project",
     now: () => 100000,
     store: memoryStore({ version: 3, issues: [issue] }),
     changeTitle: (number, input) => renameIssue(request, repo, number, input),
@@ -145,7 +154,8 @@ test("hosted issue rename reports a confirmed update when cache storage fails", 
   store.publish = store.finish = async () => {
     throw new Error("storage unavailable");
   };
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store,
     changeTitle: async (_number, { title }) => title,
   });
@@ -165,7 +175,8 @@ test("hosted issue rename reports a confirmed update when cache storage fails", 
 /** 初回はGitHubを取得せず、認証なしのSitesで書き戻しを提供しない。 */
 test("snapshot reads never fetch GitHub; first load and hosted restrictions are explicit", async () => {
   let calls = 0;
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store: memoryStore(),
     refresh: async () => {
       calls++;
@@ -191,7 +202,8 @@ test("refresh serializes requests, preserves successful cache on failure and enf
     ctx = { waitUntil: (p) => waits.push(p) };
   const old = { fetchedAt: "old", problems: [] };
   const store = memoryStore(old);
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store,
     now: () => clock,
     refresh: () => {
@@ -236,7 +248,8 @@ test("refresh serializes requests, preserves successful cache on failure and enf
     fetchedAt: "new",
     problems: [{ relation: "dependencies" }],
   };
-  const nextApi = createApi({ repo: "example/project",
+  const nextApi = createApi({
+    repo: "example/project",
     store,
     now: () => clock,
     refresh: async () => partial,
@@ -253,7 +266,8 @@ test("hosted timers wait thirty seconds while focus and manual refresh reuse onl
   let clock = 100000;
   const pending = [];
   const modes = [];
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store: memoryStore(),
     now: () => clock,
     refresh: async ({ full }) => {
@@ -290,7 +304,11 @@ test("hosted timers wait thirty seconds while focus and manual refresh reuse onl
 });
 /** 別originと不正なメソッドでは更新を開始しない。 */
 test("cross-origin updates and wrong methods cannot trigger collection", async () => {
-  const api = createApi({ repo: "example/project", store: memoryStore(), refresh: () => assert.fail() });
+  const api = createApi({
+    repo: "example/project",
+    store: memoryStore(),
+    refresh: () => assert.fail(),
+  });
   for (const request of [
     update({ origin: "https://evil.test" }),
     update({ "sec-fetch-site": "cross-site" }),
@@ -321,20 +339,30 @@ test("GitHub adapter keeps credentials server-side and classifies failures witho
     [500, {}, "upstream"],
     [302, { location: "https://other.test" }, "upstream"],
   ]) {
-    const request = githubRequest("fake-secret", "example/project", true, async (url, init) => {
-      assert.equal(init.headers.Authorization, "Bearer fake-secret");
-      assert.equal(new URL(url).origin, "https://api.github.com");
-      assert.equal(init.redirect, "manual");
-      return new Response("private upstream body", { status, headers });
-    });
+    const request = githubRequest(
+      "fake-secret",
+      "example/project",
+      true,
+      async (url, init) => {
+        assert.equal(init.headers.Authorization, "Bearer fake-secret");
+        assert.equal(new URL(url).origin, "https://api.github.com");
+        assert.equal(init.redirect, "manual");
+        return new Response("private upstream body", { status, headers });
+      },
+    );
     await assert.rejects(
       request("/graphql", { query: "query {}" }),
       (e) => e.code === code && !e.message.includes("private"),
     );
   }
-  const request = githubRequest("fake-secret", "example/project", true, async () => {
-    throw Error("private network error");
-  });
+  const request = githubRequest(
+    "fake-secret",
+    "example/project",
+    true,
+    async () => {
+      throw Error("private network error");
+    },
+  );
   await assert.rejects(request("/repos/a/b"), { code: "network" });
   await assert.rejects(request("https://evil.test"), { code: "request" });
   await assert.rejects(request("/repos/a/b", { title: "write" }, "PATCH"), {
@@ -354,19 +382,22 @@ test("SnapshotStore rejects competing leases and stale worker completion", async
       ),
     );
     // D1のbind/first/run境界だけを適合し、本番storeのSQLと引数をSQLiteへ渡す。
-    const store = new SnapshotStore({
-      prepare(sql) {
-        return {
-          bind(...args) {
-            const statement = db.prepare(sql);
-            return {
-              first: async () => statement.get(...args) ?? null,
-              run: async () => statement.run(...args),
-            };
-          },
-        };
+    const store = new SnapshotStore(
+      {
+        prepare(sql) {
+          return {
+            bind(...args) {
+              const statement = db.prepare(sql);
+              return {
+                first: async () => statement.get(...args) ?? null,
+                run: async () => statement.run(...args),
+              };
+            },
+          };
+        },
       },
-    }, "example/project");
+      "example/project",
+    );
     assert.ok(await store.acquire(100000, "refresh:first"));
     assert.equal(await store.acquire(100000, "second"), null);
     assert.ok(await store.acquireWrite(100001, "write:second"));
@@ -404,7 +435,8 @@ for (const hasCache of [true, false]) {
     const resume = Promise.withResolvers();
     const pending = [];
     const ctx = { waitUntil: (p) => pending.push(p) };
-    const api = createApi({ repo: "example/project",
+    const api = createApi({
+      repo: "example/project",
       store,
       now: () => 100000,
       refresh: async (options) => {
@@ -447,7 +479,8 @@ test("hosted close validates requests and publishes confirmed completion", async
   };
   const store = memoryStore({ version: 2, issues: [issue] });
   let calls = 0;
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store,
     now: () => 100000,
     closeIssue: async (number, comment) => {
@@ -481,13 +514,12 @@ test("hosted close validates requests and publishes confirmed completion", async
 test("hosted close preserves cache on failure and excludes concurrent writes", async () => {
   const original = {
     version: 2,
-    issues: [
-      { id: "x", repo: "example/project", number: 445, state: "open" },
-    ],
+    issues: [{ id: "x", repo: "example/project", number: 445, state: "open" }],
   };
   const store = memoryStore(original);
   let calls = 0;
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store,
     now: () => 100000,
     closeIssue: async () => {
@@ -524,7 +556,8 @@ test("hosted issue close supersedes a pending refresh without publishing stale r
   const closeStarted = Promise.withResolvers();
   const releaseClose = Promise.withResolvers();
   let pendingRefresh;
-  const api = createApi({ repo: "example/project",
+  const api = createApi({
+    repo: "example/project",
     store,
     now: () => 100000,
     refresh: async ({ onPartial }) => {
@@ -574,10 +607,15 @@ test("hosted issue close supersedes a pending refresh without publishing stale r
 /** 書き込み先・操作は固定リポジトリの完了Closeだけに限定する。 */
 test("GitHub write adapter only permits completing fixed-repository issues", async () => {
   const calls = [];
-  const request = githubRequest("fake", "example/project", true, async (url, options) => {
-    calls.push({ url, options });
-    return Response.json({ state: "closed", state_reason: "completed" });
-  });
+  const request = githubRequest(
+    "fake",
+    "example/project",
+    true,
+    async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({ state: "closed", state_reason: "completed" });
+    },
+  );
   await request(
     "/repos/example/project/issues/445",
     { state: "closed", state_reason: "completed" },
