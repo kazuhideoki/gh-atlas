@@ -46,7 +46,17 @@ export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
             result.positions === null ? null : cleanPositions(result.positions),
         };
       },
-      apply: (positions) => setView((v) => ({ ...v, positions })),
+      apply: (positions) =>
+        setView((v) => {
+          const entries = Object.entries(positions);
+          return entries.length === Object.keys(v.positions).length &&
+            entries.every(
+              ([id, { x, y }]) =>
+                v.positions[id]?.x === x && v.positions[id]?.y === y,
+            )
+            ? v
+            : { ...v, positions };
+        }),
       status: (text, result) => {
         setMessage(result?.success ? "" : text);
         if (result?.saved) showSuccess(text);

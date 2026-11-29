@@ -1,4 +1,5 @@
 import { SyncIcon } from "@primer/octicons-react";
+import { useEffect, useState } from "react";
 
 export function refreshInfo(state, sending, error) {
   const snapshot = state.snapshot;
@@ -22,34 +23,67 @@ export function refreshInfo(state, sending, error) {
   return { busy, failure, incomplete, message };
 }
 
+function RefreshButton({
+  availableAt,
+  busy,
+  failure,
+  incomplete,
+  refresh,
+  closing,
+}) {
+  const remaining = () =>
+    Math.max(0, Math.ceil((availableAt - Date.now()) / 1000));
+  const [wait, setWait] = useState(remaining);
+  useEffect(() => {
+    let timer;
+    function tick() {
+      const ms = availableAt - Date.now();
+      setWait(Math.max(0, Math.ceil(ms / 1000)));
+      if (ms > 0) timer = setTimeout(tick, ms % 1000 || 1000);
+    }
+    if (availableAt) tick();
+    return () => clearTimeout(timer);
+  }, [availableAt]);
+  return (
+    <button
+      type="button"
+      className="status-action"
+      onClick={refresh}
+      disabled={busy || closing || wait > 0}
+    >
+      <SyncIcon size={16} aria-hidden="true" />
+      {busy
+        ? "更新中…"
+        : wait > 0
+          ? `再更新まであと${wait}秒`
+          : failure || incomplete
+            ? "再試行"
+            : "更新"}
+    </button>
+  );
+}
+
 export default function RefreshStatus({
   state,
   busy,
   failure,
   incomplete,
   message,
-  wait,
   refresh,
-  disabled,
 }) {
   const snapshot = state.snapshot;
+  const availableAt = state.hosted ? state.refreshAvailableAt || 0 : 0;
   return (
     <div className="status-refresh">
-      <button
-        type="button"
-        className="status-action"
-        onClick={refresh}
-        disabled={disabled}
-      >
-        <SyncIcon size={16} aria-hidden="true" />
-        {busy
-          ? "更新中…"
-          : wait > 0
-            ? `再更新まであと${wait}秒`
-            : failure || incomplete
-              ? "再試行"
-              : "更新"}
-      </button>
+      <RefreshButton
+        key={availableAt}
+        availableAt={availableAt}
+        busy={busy}
+        failure={failure}
+        incomplete={incomplete}
+        refresh={refresh}
+        closing={state.closing}
+      />
       {(busy || failure || incomplete || !snapshot) && (
         <p className={failure || incomplete ? "refresh-warning" : "muted"}>
           {message}
