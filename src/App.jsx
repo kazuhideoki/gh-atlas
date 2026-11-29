@@ -1,4 +1,5 @@
 import { repoFetch } from "./atlas-api.js";
+import { openGitHub } from "./open-github.js";
 import IssueClose from "./IssueClose.jsx";
 import IssueTitle from "./IssueTitle.jsx";
 import { leadingIssueEmoji } from "../lib/issue-title.mjs";
@@ -83,16 +84,6 @@ function Link({ item, children, shortcuts }) {
     <span>{children || item.title}</span>
   );
 }
-function openGitHub(url) {
-  if (!url?.startsWith("https://github.com/")) return;
-  const link = document.createElement("a");
-  link.href = url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 const prStates = {
   open: { label: "Open", Icon: GitPullRequestIcon },
   closed: { label: "Closed", Icon: GitPullRequestClosedIcon },
@@ -166,9 +157,10 @@ function DependencyList({
   busy,
 }) {
   return pairs.map((pair) => {
-    const state = prerequisiteState(pair, issues),
-      dependent = issues.get(pair.source),
+    const dependent = issues.get(pair.source),
       prerequisite = issues.get(pair.target);
+    if (!dependent || !prerequisite) return null;
+    const state = prerequisiteState(pair, issues);
     return (
       <div
         className="relation dependency-relation"

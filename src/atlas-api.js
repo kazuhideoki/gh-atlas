@@ -48,7 +48,11 @@ export async function repoFetch(path, options = {}) {
           : lifetime.signal,
       },
     );
-    if (response.ok && response.headers.get("X-Atlas-Repo") !== pageRepo)
+    if (
+      response.ok &&
+      response.headers.get("X-Atlas-Repo")?.toLowerCase() !==
+        pageRepo.toLowerCase()
+    )
       throw Error("リポジトリ応答が一致しません");
     return response;
   } finally {
@@ -57,4 +61,29 @@ export async function repoFetch(path, options = {}) {
       window.dispatchEvent(new Event("atlas-writing"));
     }
   }
+}
+
+export async function repoMutation(path, options, failureMessage) {
+  let response;
+  let result;
+  try {
+    response = await repoFetch(path, options);
+    result = await response.json();
+  } catch (error) {
+    if (!response || response.ok) {
+      throw Object.assign(
+        new Error(
+          "操作結果を確認できませんでした。GitHubで状態を確認してください。",
+          { cause: error },
+        ),
+        { uncertain: true },
+      );
+    }
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error(result?.error || failureMessage), {
+      uncertain: response.status >= 500 || result?.uncertain === true,
+    });
+  }
+  return result;
 }

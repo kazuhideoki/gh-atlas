@@ -1,4 +1,4 @@
-import { repoFetch } from "./atlas-api.js";
+import { repoFetch, repoMutation } from "./atlas-api.js";
 import { useEffect, useRef, useState } from "react";
 import { closeBlockReason } from "../lib/pr-close.mjs";
 import { draftBlockReason } from "../lib/pr-draft.mjs";
@@ -48,7 +48,8 @@ export default function PullRequestStateChange({
     }
   }
   useEffect(() => {
-    if (confirmation) dialog.current?.showModal();
+    if (confirmation && dialog.current && !dialog.current.open)
+      dialog.current.showModal();
   }, [confirmation]);
   function close() {
     if (!pending.current) {
@@ -63,7 +64,7 @@ export default function PullRequestStateChange({
     setPending(true);
     setError("");
     try {
-      const response = await repoFetch(
+      const result = await repoMutation(
         `/api/pulls/${confirmation.pr.number}/${action}`,
         {
           method: "POST",
@@ -77,20 +78,15 @@ export default function PullRequestStateChange({
             headSha: confirmation.pr.headSha,
           }),
         },
+        "状態を変更できませんでした。",
       );
-      const result = await response.json();
-      if (!response.ok)
-        throw Error(result.error || "状態を変更できませんでした。");
       dialog.current?.close();
       setConfirmation(null);
       onChanged(result);
       requestAnimationFrame(() => triggerRef.current?.focus());
     } catch (e) {
-      setError(
-        e.message ||
-          "状態変更の結果を確認できません。最新情報を再取得してください。",
-      );
-      setUncertain(true);
+      setError(e.message);
+      setUncertain(e.uncertain === true);
     } finally {
       setPending(false);
     }
