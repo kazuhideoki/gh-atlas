@@ -22,7 +22,7 @@ Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInv
 
 ## 所有者限定 Sites へのデプロイ
 
-1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションは最長8時間です。「リポジトリ管理」からログアウトすると、現在のセッションが無効になります。Cookie 対応版への初回更新時は再ログインが必要です。
+1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションはログイン時から最長7日間です。GitHub がそれより短いトークン有効期限を返した場合は、その期限に従います。「リポジトリ管理」からログアウトすると、現在のセッションが無効になります。Cookie 対応版への初回更新時は再ログインが必要です。
 
 ホスト版を GitHub App 認証へ切り替える際は、候補取得用の実行時変数 `GITHUB_APP_SLUG` に App の slug を設定します。
 

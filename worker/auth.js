@@ -1,6 +1,8 @@
 import { readJsonBody } from "../lib/json-body.mjs";
 import { json } from "./http.js";
-import { readSession, sessionCookie, sessionMaxAge } from "./session-cookie.js";
+import { readSession, sessionCookie } from "./session-cookie.js";
+
+const sessionMaxAge = 7 * 24 * 60 * 60;
 
 const encode = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const decode = (text) =>

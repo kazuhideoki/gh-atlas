@@ -11,11 +11,7 @@ import { normalizeRepo } from "../lib/repo.mjs";
 import { route } from "../worker/router.js";
 import { securityHeaders } from "../worker/content-policy.js";
 import { json, rejectsOrigin, sessionRequired } from "../worker/http.js";
-import {
-  readSession,
-  sessionCookie,
-  sessionMaxAge,
-} from "../worker/session-cookie.js";
+import { readSession, sessionCookie } from "../worker/session-cookie.js";
 let repo = normalizeRepo(process.argv[2]);
 if (process.argv[2] !== undefined && !repo)
   throw Error("Expected a GitHub owner/repo");
@@ -79,6 +75,7 @@ const port = Number(process.env.PORT || 4310),
   origin = "http://127.0.0.1:" + port;
 // HTTP loopback needs a separate host-only cookie, scoped by name to this port.
 const cookieName = "gh-atlas-local-session-" + port;
+const sessionMaxAge = 8 * 60 * 60;
 const sessions = new Map();
 if (repo) {
   const registration = await route(

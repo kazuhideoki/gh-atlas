@@ -1,5 +1,4 @@
 export const hostedSessionCookie = "__Host-gh-atlas-session";
-export const sessionMaxAge = 8 * 60 * 60;
 
 export function readSession(headers, name = hostedSessionCookie) {
   const cookies = (headers.get("Cookie") ?? "")
