@@ -67,6 +67,9 @@ test("read-only and cross-repository writes are rejected before dispatch", async
 test("unregistered targets and unauthenticated cache reads are denied", async () => {
   const req = new Request("https://test.invalid/api/repos/first/map/snapshot");
   const env = {
+    GITHUB_APP_SLUG: "test-atlas",
+    GITHUB_APP_CLIENT_ID: "test-client",
+    GITHUB_APP_CLIENT_SECRET: "test-secret",
     GH_ATLAS_OWNER_ID: "123",
     GH_ATLAS_SECRET: Buffer.alloc(32).toString("base64"),
   };

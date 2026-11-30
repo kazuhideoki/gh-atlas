@@ -49,6 +49,8 @@ test("candidate route authenticates, follows pagination, refreshes and keeps reg
   const env = {
     DB: database(() => registered),
     GITHUB_APP_SLUG: "ignored-in-local-mode",
+    GITHUB_APP_CLIENT_ID: "test-client",
+    GITHUB_APP_CLIENT_SECRET: "test-secret",
     GH_ATLAS_OWNER_ID: "123",
     GH_ATLAS_SECRET: Buffer.alloc(32).toString("base64"),
   };

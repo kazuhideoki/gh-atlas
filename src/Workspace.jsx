@@ -19,7 +19,10 @@ async function api(path, method = "GET", body) {
     body: body && JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || "接続できませんでした");
+  if (!response.ok)
+    throw Object.assign(new Error(data.error || "接続できませんでした"), {
+      installationUrl: data.installationUrl,
+    });
   return data;
 }
 function choose(repo, replace = false) {
@@ -63,7 +66,6 @@ async function login() {
       new URLSearchParams({
         client_id: clientId,
         redirect_uri: location.origin + "/callback",
-        scope: "repo",
         state,
         code_challenge: challenge,
         code_challenge_method: "S256",

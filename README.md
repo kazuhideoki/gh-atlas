@@ -4,11 +4,11 @@ GitHub Issue の親子を入れ子のカードで、前提から後続への依�
 
 ## 使い方
 
-GitHub でログインし、「リポジトリ管理」の「リポジトリを登録」から候補を絞り込んで登録します。`owner/repo` の手入力も使えます。候補はサーバーで最長5分キャッシュされ、ダイアログから再取得できます。追加直後は読み取り専用です。「GitHub の編集を許可」を選ぶと、GitHub の権限に応じて着手、タイトル変更、Close、依存編集、PR の Draft 切り替えやマージを操作できます。配置はリポジトリ別に保存されます。登録解除はこのインスタンスの配置とキャッシュを削除します。
+GitHub でログインし、「リポジトリ管理」の「リポジトリを登録」から候補を絞り込んで登録します。`owner/repo` の手入力も使えます。候補はサーバーで最長5分キャッシュされ、ダイアログから再取得できます。追加直後は読み取り専用です。「GitHub の編集を許可」を選ぶと、GitHub の権限に応じて着手、タイトル変更、Close、依存編集、PR の Draft 切り替えや Close を操作できます。ホスト版の PR は GitHub 上でマージします。配置はリポジトリ別に保存されます。登録解除はこのインスタンスの配置とキャッシュを削除します。
 
 ## ローカルと着手フック
 
-Node.js 22.13 以降と認証済みの GitHub CLI を用意します。
+Node.js 22.13 以降と認証済みの GitHub CLI を用意します。ローカル版は gh のトークン（private repository には `repo` scope）を使い、権限があれば Atlas から PR をマージできます。
 
 ```sh
 gh extension install kazuhideoki/gh-atlas
@@ -26,9 +26,22 @@ Issue 詳細では Backlog / Todo / In progress / In review を選択できま�
 
 ## 所有者限定 Sites へのデプロイ
 
-1インスタンスを1人の所有者が利用します。新しい所有者限定 Site に D1 を `DB` として割り当て、GitHub OAuth App の callback を Site の `/callback` に設定します。実行時変数は `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、GitHub の数値 ID `GH_ATLAS_OWNER_ID`、base64 で表した32バイトの乱数 `GH_ATLAS_SECRET` です。秘密値は Site の秘密変数に保存します。セッションはログイン時から最長7日間です。GitHub がそれより短いトークン有効期限を返した場合は、その期限に従います。「リポジトリ管理」からログアウトすると、現在のセッションが無効になります。Cookie 対応版への初回更新時は再ログインが必要です。
+1. 所有者限定 Site に D1 を `DB` として割り当てます。GitHub の Developer settings → GitHub Apps で App を登録し、Homepage URL に Site の URL、Callback URL にその `/callback` を設定します。ユーザー認証は Site のログインボタンから開始します。インストール時の自動認証と Webhook はオフにし、ユーザートークンの有効期限はオンにします。
+2. 次の Repository permissions を設定し、利用する各アカウントに **All repositories** でインストールします。組織が所有するリポジトリには、その組織へのインストールも必要です。
 
-ホスト版を GitHub App 認証へ切り替える際は、候補取得用の実行時変数 `GITHUB_APP_SLUG` に App の slug を設定します。
+   | 権限                     | アクセス       | Atlas での用途                                                               |
+   | ------------------------ | -------------- | ---------------------------------------------------------------------------- |
+   | Metadata                 | Read           | リポジトリの登録、ID と利用者権限の確認                                      |
+   | Issues                   | Read and write | Issue・親子関係の取得、タイトル、本文、コメント、ステータス、依存関係、Close |
+   | Pull requests            | Read and write | PR・レビュー・マージ可否の取得、Draft 切り替え、Close                        |
+   | Contents                 | Read           | PR のコミット情報（作成元の判定）                                            |
+   | Checks / Commit statuses | Read           | head commit の CI 結果の集約                                                 |
+
+   マージ可否は GraphQL の `mergeStateStatus` や `reviewDecision` から取得するため Administration は不要です。ホスト版は Contents の書き込みを要求しません。PR のマージにはこの権限が必要です。[GitHub のマージ API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+
+3. Site の実行時変数に GitHub App の `GITHUB_APP_CLIENT_ID`（Client ID）、`GITHUB_APP_SLUG`（App の公開 URL の末尾）、所有者の数値 ID `GH_ATLAS_OWNER_ID` を設定します。App の Client secret は `GITHUB_APP_CLIENT_SECRET`、base64 で表した32バイトの乱数は `GH_ATLAS_SECRET` として秘密変数に保存します。既存 Site は所有者 ID と暗号鍵を引き継ぎます。
+4. 以下の手順でデプロイして再ログインします。移行前の Cookie は無効になります。セッションは GitHub のトークン有効期限または7日間の短い方で終了します。トークン有効期限をオンにした App の既定は8時間で、期限切れ後は再ログインします。自動更新は #26 で対応予定です。「リポジトリ管理」からログアウトすると現在のセッションが無効になります。
+5. private repository の候補・登録・更新、読み取り専用の書き込み制限を確認します。対象外の private repository を手入力してインストール案内が出ることも確認します。動作確認後、旧 OAuth App の利用先を確認して削除し、Site から旧 `GITHUB_CLIENT_ID` と `GITHUB_CLIENT_SECRET` を削除します。
 
 ```sh
 npm ci

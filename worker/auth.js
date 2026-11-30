@@ -11,7 +11,10 @@ const utf8 = new TextEncoder();
 // The cookie namespace invalidates sessions issued before the migration.
 const digest = async (session) =>
   encode(
-    await crypto.subtle.digest("SHA-256", utf8.encode("cookie:" + session)),
+    await crypto.subtle.digest(
+      "SHA-256",
+      utf8.encode("github-app-cookie:" + session),
+    ),
   );
 const encryptionKey = (env) =>
   crypto.subtle.importKey(
@@ -23,6 +26,12 @@ const encryptionKey = (env) =>
   );
 export function authConfigured(env) {
   return (
+    typeof env.GITHUB_APP_CLIENT_ID === "string" &&
+    env.GITHUB_APP_CLIENT_ID.length > 0 &&
+    typeof env.GITHUB_APP_CLIENT_SECRET === "string" &&
+    env.GITHUB_APP_CLIENT_SECRET.length > 0 &&
+    typeof env.GITHUB_APP_SLUG === "string" &&
+    /^[a-z0-9-]+$/.test(env.GITHUB_APP_SLUG) &&
     typeof env.GH_ATLAS_OWNER_ID === "string" &&
     /^[1-9][0-9]*$/.test(env.GH_ATLAS_OWNER_ID) &&
     typeof env.GH_ATLAS_SECRET === "string" &&
@@ -84,15 +93,19 @@ export async function exchange(request, env) {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({
-      client_id: env.GITHUB_CLIENT_ID,
-      client_secret: env.GITHUB_CLIENT_SECRET,
+      client_id: env.GITHUB_APP_CLIENT_ID,
+      client_secret: env.GITHUB_APP_CLIENT_SECRET,
       code,
       code_verifier: verifier,
       redirect_uri,
     }),
   });
   const grant = await result.json();
-  if (!grant.access_token)
+  if (
+    !result.ok ||
+    typeof grant.access_token !== "string" ||
+    !grant.access_token.startsWith("ghu_")
+  )
     return json({ error: "GitHub の認証をやり直してください" }, 401);
   const user = await github(grant.access_token, "/user");
   if (!user.ok || String((await user.json()).id) !== env.GH_ATLAS_OWNER_ID)
