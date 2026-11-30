@@ -1,5 +1,5 @@
 import { JsonBodyError, readJsonBody } from "../lib/json-body.mjs";
-import { setIssueStarted, validStartedInput } from "../lib/issue-started.mjs";
+import { setIssueStatus, IssueStatusError } from "../lib/set-issue-status.mjs";
 import {
   IssueTitleConflict,
   renameIssue,
@@ -17,7 +17,11 @@ import {
   editDependency,
 } from "../lib/dependency-edit.mjs";
 import { LayoutStore, layoutApi } from "../lib/layout.mjs";
-import { issueStatusFields } from "../lib/issue-status.mjs";
+import {
+  issueStatusFields,
+  openStatusCategories,
+} from "../lib/issue-status.mjs";
+import { readCachedSnapshot } from "../lib/snapshot.mjs";
 import { collect } from "../lib/github.mjs";
 import {
   githubReconciliationRequest,
@@ -143,7 +147,7 @@ export function createApi({
   store,
   refresh,
   closeIssue,
-  changeStarted,
+  changeStatus,
   changeTitle,
   changeDependency,
   pullRequests,
@@ -152,7 +156,7 @@ export function createApi({
 }) {
   const readSnapshot = async () => {
     const row = await store.read();
-    return row?.snapshot ? JSON.parse(row.snapshot) : null;
+    return row?.snapshot ? readCachedSnapshot(JSON.parse(row.snapshot)) : null;
   };
   const addWarning = (result, warning) => {
     result.warning = [result.warning, warning].filter(Boolean).join(" ");
@@ -218,18 +222,29 @@ export function createApi({
       failure: () =>
         "タイトルの変更を確認できませんでした。GitHubの権限と現在のタイトルを確認してください。",
     },
-    started: {
-      available: changeStarted,
+    status: {
+      available: changeStatus,
       unavailable: "着手状態の変更は利用できません。",
       requiresOpen: "OpenのIssueだけ着手状態を変更できます。",
-      validate: validStartedInput,
+      validate: (input) =>
+        typeof input?.status === "string" &&
+        Object.hasOwn(openStatusCategories, input.status),
       update: async (snapshot, issue, input) => {
-        const result = await changeStarted(issue.number, input.started);
-        if (result.state.toLowerCase() !== "open")
-          throw new Error("Started status not confirmed");
+        const result = await changeStatus(issue.number, input.status);
+        if (
+          result.state.toLowerCase() !== "open" ||
+          result.status?.name !== input.status
+        )
+          throw new Error("Issue status not confirmed");
         return patchIssue(snapshot, issue.id, issueStatusFields(result));
       },
-      failure: () => "着手状態を確認できませんでした。再取得してください。",
+      failure: (error) =>
+        error instanceof IssueStatusError
+          ? error.message
+          : error?.status === 403
+            ? "Issue ステータスの変更権限を確認してください。"
+            : messages[error?.code] ||
+              "ステータスを変更できませんでした。GitHub の権限・利用可能なステータスと現在の状態を確認してください。",
     },
     close: {
       available: closeIssue,
@@ -250,7 +265,7 @@ export function createApi({
     const { pathname: path, searchParams } = new URL(request.url);
     const pullRoute = path === "/api/pulls" || path.startsWith("/api/pulls/");
     const issueMatch = path.match(
-      /^\/api\/issues\/([1-9]\d*)\/(started|title|close)$/,
+      /^\/api\/issues\/([1-9]\d*)\/(status|title|close)$/,
     );
     if (
       !pullRoute &&
@@ -388,7 +403,9 @@ export function createApi({
             try {
               const row = await store.read();
               if (row?.lease !== lease) return;
-              const previous = row?.snapshot ? JSON.parse(row.snapshot) : null;
+              const previous = row?.snapshot
+                ? readCachedSnapshot(JSON.parse(row.snapshot))
+                : null;
               const next = await refresh({
                 previous,
                 full: !automatic,
@@ -433,7 +450,9 @@ export function createApi({
       );
       return json({
         repo: repo,
-        snapshot: row.snapshot ? JSON.parse(row.snapshot) : null,
+        snapshot: row.snapshot
+          ? readCachedSnapshot(JSON.parse(row.snapshot))
+          : null,
         working,
         progress: working ? "GitHubから課題・PR・依存を取得しています" : "",
         error: errorCode
@@ -449,7 +468,7 @@ export function createApi({
         autoRefreshAfterMs,
         canEditDependencies: Boolean(changeDependency),
         canClose: Boolean(closeIssue),
-        canChangeStarted: Boolean(changeStarted),
+        canChangeStatus: Boolean(changeStatus),
         canChangeTitle: Boolean(changeTitle),
         closing,
         // Wake at the cooldown boundary instead of adding another idle poll.
@@ -485,13 +504,13 @@ export function handleApi(request, env, ctx, repo, token, writable) {
       ? (snapshot, input) =>
           editDependency(snapshot, input, githubRequest(token, repo, writable))
       : undefined,
-    changeStarted: writable
-      ? (number, started) =>
-          setIssueStarted(
+    changeStatus: writable
+      ? (number, status) =>
+          setIssueStatus(
             githubRequest(token, repo, writable),
             repo,
             number,
-            started,
+            status,
           )
       : undefined,
     changeTitle: writable

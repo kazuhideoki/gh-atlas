@@ -34,7 +34,9 @@ test("unlabeled open children become candidates without a workflow label", async
     raw(1),
     raw(2),
     raw(3),
-    raw(4, ["atlas:started"]),
+    raw(4, [], false, {
+      status: { name: "In progress", category: { key: "started" } },
+    }),
     raw(5),
     raw(6, ["status:unexpected", "atlas:started"]),
     raw(7, [], true),
@@ -53,12 +55,17 @@ test("unlabeled open children become candidates without a workflow label", async
     },
   });
   const data = await collect("a/b", request);
-  assert.deepEqual(candidates(data), ["a/b#2", "a/b#5", "a/b#8"]);
+  assert.deepEqual(candidates(data), [
+    "a/b#2",
+    "a/b#5",
+    "a/b#6",
+    "a/b#7",
+    "a/b#8",
+  ]);
   assert.deepEqual(
     [2, 4, 8, 10].map((n) => data.issues.find((i) => i.number === n).status),
     ["open", "started", "open", "completed"],
   );
-  assert.deepEqual(data.issues.find((i) => i.number === 2).labels, []);
 });
 
 // 前提完了も候補に含めるが、不採用・部分取得・着手済み・対応PRありを誤って勧めない。
@@ -183,7 +190,7 @@ test("parents show descendant activity independently of their own workflow", () 
 /** PRがマージされても着手済みを保持し、着手候補へ戻さない。 */
 test("started issues stay started and excluded from candidates after PR merge", async () => {
   const issue = graphqlIssue("a/b", 12, {
-    labels: page([{ name: "kind:task" }, { name: "atlas:started" }]),
+    status: { name: "In progress", category: { key: "started" } },
   });
   for (const mergedAt of [null, "2026-11-07T00:00:00Z"]) {
     const request = githubRequest({
@@ -203,6 +210,5 @@ test("started issues stay started and excluded from candidates after PR merge", 
     const data = await collect("a/b", request);
     assert.equal(data.issues[0].status, "started");
     assert.ok(!candidates(data).includes("a/b#12"));
-    assert.deepEqual(data.issues[0].labels, ["kind:task", "atlas:started"]);
   }
 });

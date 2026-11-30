@@ -15,7 +15,7 @@ export const graphqlIssue = (repo, number, overrides = {}) => ({
   body: "",
   state: "OPEN",
   stateReason: null,
-  labels: page([]),
+  status: null,
   parent: null,
   ...overrides,
 });

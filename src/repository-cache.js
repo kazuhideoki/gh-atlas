@@ -1,3 +1,4 @@
+import { readCachedSnapshot } from "../lib/snapshot.mjs";
 const prefix = "gh-atlas-repository:v1:";
 
 function cacheKey(repo, kind) {
@@ -7,7 +8,8 @@ function cacheKey(repo, kind) {
 export function readRepositoryCache(repo, kind) {
   try {
     const data = JSON.parse(sessionStorage.getItem(cacheKey(repo, kind)));
-    return data?.repo === repo ? data : null;
+    if (data?.repo !== repo) return null;
+    return kind === "snapshot" ? readCachedSnapshot(data) : data;
   } catch {
     return null;
   }

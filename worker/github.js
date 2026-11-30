@@ -1,3 +1,4 @@
+import { statusMutation } from "../lib/set-issue-status.mjs";
 import { validIssueTitle } from "../lib/issue-title.mjs";
 
 // This adapter has no Node imports and never returns GitHub response bodies in errors.
@@ -46,7 +47,8 @@ export function githubRequest(
           .replace(ignoredGraphqlPrefix, "");
         const name = operation.match(/^[_A-Za-z][_0-9A-Za-z]*/)?.[0];
         if (
-          !["TaskMapDraft", "TaskMapClose"].includes(name) ||
+          (!["TaskMapDraft", "TaskMapClose"].includes(name) &&
+            query !== statusMutation) ||
           !operation
             .slice(name.length)
             .replace(ignoredGraphqlPrefix, "")
@@ -59,28 +61,6 @@ export function githubRequest(
       body = { query: body.query, variables: body.variables };
     }
     if (method && !writable) throw new GitHubError("read-only", 403);
-    const createLabel =
-      relative === "labels" &&
-      method === "POST" &&
-      body?.name === "atlas:started" &&
-      body?.color === "356bc4" &&
-      Object.keys(body).length === 2;
-    const startLabel =
-      /^issues\/[1-9]\d*\/labels$/.test(relative) &&
-      method === "POST" &&
-      Object.keys(body || {}).length === 1 &&
-      Array.isArray(body?.labels) &&
-      body.labels.length === 1 &&
-      body.labels[0] === "atlas:started";
-    const labelMatch = relative.match(/^issues\/[1-9]\d*\/labels\/([^/]+)$/);
-    let label;
-    try {
-      label = labelMatch && decodeURIComponent(labelMatch[1]);
-    } catch {
-      throw new GitHubError("request");
-    }
-    const statusLabelRemoval =
-      method === "DELETE" && !body && label === "atlas:started";
     const close =
       /^issues\/[1-9]\d*$/.test(relative) &&
       method === "PATCH" &&
@@ -128,9 +108,6 @@ export function githubRequest(
       !title &&
       !dependency &&
       !close &&
-      !createLabel &&
-      !startLabel &&
-      !statusLabelRemoval &&
       !(graphql && !method) &&
       !(path.startsWith("/repos/") && !body && !method)
     )
@@ -190,19 +167,17 @@ export function githubRequest(
     if (data.errors?.length) {
       if (data.errors.some((e) => e.type === "RATE_LIMITED"))
         throw new GitHubError("rate-limit");
-      const missingStatus = (e) =>
-        e.extensions?.code === "undefinedField" &&
-        e.extensions.typeName === "Issue" &&
-        e.extensions.fieldName === "status";
       const blockedByError = (e) =>
         e.path?.at(-1) === "blockedBy" ||
         e.extensions?.fieldName === "blockedBy";
-      if (data.errors.every((e) => missingStatus(e) || blockedByError(e)))
-        throw new GitHubError(
-          data.errors.some(missingStatus)
-            ? "issue-status-field"
-            : "dependency-field",
-        );
+      if (data.errors.every(blockedByError))
+        throw new GitHubError("dependency-field");
+      if (
+        mutation &&
+        body.query === statusMutation &&
+        data.errors.some((e) => e.type === "FORBIDDEN")
+      )
+        throw new GitHubError("issue-status-permission", 403);
       if (
         data.errors.every(
           (e) =>

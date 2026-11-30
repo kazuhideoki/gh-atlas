@@ -18,7 +18,11 @@ gh atlas start 123
 
 対象 checkout の origin からリポジトリを判定します。`--repo owner/name` も指定できます。ポートは `--port 4311` で変更できます。初回起動時に依存を導入し、次回以降は依存・画面ソースの変更に応じて再構築します。ローカルでの配置はローカル SQLite に保存します。
 
-Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInvocation に `gh atlas hook --antigravity` を設定します。先頭の `Issue 123`、`#123`、`gh-atlas: owner/name#123` を検出し、手元の gh 認証で Open Issue に `atlas:started` を追加します。フックは有効にした checkout で動作し、Site の編集ロックは Site 内の操作に適用されます。
+Codex・Claude の UserPromptSubmit に `gh atlas hook`、Antigravity の PreInvocation に `gh atlas hook --antigravity` を設定します。先頭の `Issue 123`、`#123`、`gh-atlas: owner/name#123` を検出し、手元の gh 認証で Open Issue のステータスが未設定・Backlog・Todo の場合に In progress へ進めます。In review は維持します。フックは有効にした checkout で動作し、Site の編集ロックは Site 内の操作に適用されます。
+
+Issue 詳細では Backlog / Todo / In progress / In review を選択できます。ステータスの変更には対象 Issue の編集権限（GitHub App では Issues: write）が必要です。`gh atlas start NUMBER --repo owner/name` もフックと同じ条件で着手し、更新後に GitHub から結果を読み直します。
+
+既存の着手ラベルは手動で移行できます。GitHub で `is:issue is:open label:"atlas:started"` を検索し、実際に着手中の Issue を In progress に設定します。In review は維持し、Issue を再読み込みして状態を確認した後に旧ラベルを外してください。
 
 ## 所有者限定 Sites へのデプロイ
 
@@ -53,7 +57,7 @@ gh skill install kazuhideoki/gh-atlas gh-atlas-issues --agent claude-code --scop
 gh atlas hook install --agent claude-code --scope project
 ```
 
-新しい会話で「この計画を親子Issueに分けて。まずは案だけ」と頼み、案が決まったら登録を依頼します。マップには親子カードと依存の矢印・理由が表示されます。Issue詳細の着手文面を対象リポジトリの会話に貼って送ると、Hookが `atlas:started` を付けます。
+新しい会話で「この計画を親子Issueに分けて。まずは案だけ」と頼み、案が決まったら登録を依頼します。マップには親子カードと依存の矢印・理由が表示されます。Issue詳細の着手文面を対象リポジトリの会話に貼って送ると、Hook が対象 Issue を In progress に進めます（すでに進行中の場合は現在の状態を維持します）。
 
 解除するときも、登録時と同じ `--agent` と `--scope` を指定します。`project` を指定する場合は対象リポジトリ内で実行します。リポジトリ単位の Codex と Antigravity は `.agents/skills` を共有するため、Skill は両方から解除されます。
 

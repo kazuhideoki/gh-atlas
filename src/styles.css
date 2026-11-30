@@ -2366,44 +2366,14 @@ main > .warning {
   overflow-wrap: anywhere;
 }
 
-/* 着手済みは確認済みの状態を表示し、送信中は同じ位置で操作を止める。 */
-.inspector-actions .issue-started-switch {
+.issue-status-picker {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+.issue-status-picker select {
   min-height: 44px;
-  padding: 8px 12px;
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  color: #334155;
-}
-.issue-started-track {
-  display: inline-flex;
-  flex: 0 0 40px;
-  align-items: center;
-  width: 40px;
-  height: 24px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: #64748b;
-}
-.issue-started-track > span {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-}
-.issue-started-switch[aria-checked="true"] .issue-started-track {
-  background: #2563eb;
-}
-.issue-started-switch[aria-checked="true"] .issue-started-track > span {
-  transform: translateX(16px);
-}
-.issue-started-value {
-  min-width: 4em;
-  color: #475569;
-  font-size: 12px;
+  font: inherit;
 }
 
 .pr-draft-dialog form p,

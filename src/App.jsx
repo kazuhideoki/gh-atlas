@@ -12,7 +12,7 @@ import { useSnapshotSync } from "./useSnapshotSync.js";
 import ViewSwitch from "./ViewSwitch.jsx";
 import MapToolbar from "./MapToolbar.jsx";
 import { navigateHeaderMenu, toggleHeaderMenu } from "./header-menu.js";
-import IssueStarted from "./IssueStarted.jsx";
+import IssueStatusPicker from "./IssueStatusPicker.jsx";
 import DetailToggle from "./DetailToggle.jsx";
 import PullRequests from "./PullRequests.jsx";
 import {
@@ -560,7 +560,7 @@ function MapApp({ repo, repoSelect, repoManage }) {
   const copyPromptRef = useRef(null);
   const closeIssueRef = useRef(null);
   const issueTitleRef = useRef(null);
-  const issueStartedRef = useRef(null);
+  const issueStatusRef = useRef(null);
   const pendingJump = useRef(null);
   const [detailExpanded, setDetailExpanded] = useState(false);
   const { show: showSuccess, snackbar } = useSnackbar();
@@ -1231,11 +1231,12 @@ function MapApp({ repo, repoSelect, repoManage }) {
       }
       const trigger = {
         e: issueTitleRef.current,
-        s: issueStartedRef.current,
+        s: issueStatusRef.current,
       }[key];
       if (trigger && !trigger.disabled) {
         event.preventDefault();
-        trigger.click();
+        if (key === "s") trigger.focus();
+        else trigger.click();
         return;
       }
     }
@@ -1656,19 +1657,19 @@ function MapApp({ repo, repoSelect, repoManage }) {
                     )}
                     {issue.state === "open" &&
                       !issue.boundary &&
-                      state.canChangeStarted && (
-                        <IssueStarted
-                          key={`started:${issue.id}`}
-                          triggerRef={issueStartedRef}
+                      state.canChangeStatus && (
+                        <IssueStatusPicker
+                          key={`status:${issue.id}`}
+                          triggerRef={issueStatusRef}
                           issue={issue}
                           disabled={issueActionsDisabled}
                           onBusyChange={setIssueActionSending}
                           onChanged={(result) => {
                             applyActionSnapshot(result.snapshot);
                             reportActionResult(
-                              "started",
+                              "status",
                               result,
-                              "着手状態を変更しました。",
+                              "Issue ステータスを変更しました。",
                             );
                           }}
                         />

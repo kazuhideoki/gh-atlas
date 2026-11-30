@@ -3,7 +3,7 @@ import test from "node:test";
 import { collect, normalizeIssue } from "../lib/github.mjs";
 import { project } from "../lib/graph.mjs";
 import { prerequisiteState } from "../lib/dependency-view.mjs";
-import { issueFilter, startedSwitch } from "../lib/issue-status.mjs";
+import { issueFilter } from "../lib/issue-status.mjs";
 import { githubRequest as githubAdapter } from "../worker/github.js";
 import { githubRequest, graphqlIssue, page } from "./github-fake.mjs";
 
@@ -22,11 +22,11 @@ test("Open filters share candidate and descendant decisions across API and legac
     [backlog, page([]), "backlog", true],
     [null, page([]), "backlog", true],
     [todo, page([]), "todo", true],
-    [backlog, started, "started", false],
-    [todo, started, "started", false],
+    [backlog, started, "backlog", true],
+    [todo, started, "todo", true],
     [progress, page([], true), "started", false],
     [review, started, "review", false],
-    [todo, page([], true), "unknown", false],
+    [todo, page([], true), "todo", true],
     [status("Building", "started"), page([]), "started", false],
     [status("Future", "future"), started, "unknown", false],
   ];
@@ -41,7 +41,7 @@ test("Open filters share candidate and descendant decisions across API and legac
   const graph = project(snapshot, { depth: 99 });
   assert.equal(
     graph.nodes.find((n) => n.id === "a/b#1").data.activeDescendantCount,
-    5,
+    3,
   );
   for (const [index, [, , filter, candidate]] of rows.entries()) {
     const id = "a/b#" + (index + 2);
@@ -57,7 +57,10 @@ test("Open filters share candidate and descendant decisions across API and legac
     "started",
   );
   assert.equal(normalize({ status: null }).githubStatusKnown, true);
-  assert.equal(normalize({}).githubStatusKnown, false);
+  assert.equal(
+    normalizeIssue({ state: "OPEN" }, repo).githubStatusKnown,
+    false,
+  );
 });
 
 test("REST and GraphQL close reasons agree before prerequisites are completed", () => {
@@ -91,22 +94,7 @@ test("REST and GraphQL close reasons agree before prerequisites are completed", 
   );
 });
 
-test("the switch and S shortcut operate on label membership", () => {
-  for (const gh of [review, progress]) {
-    assert.deepEqual(startedSwitch(normalize({ status: gh })), {
-      checked: false,
-      disabled: true,
-      githubStarted: true,
-    });
-    assert.deepEqual(
-      startedSwitch(normalize({ status: gh, labels: started })),
-      { checked: true, disabled: false, githubStarted: false },
-    );
-  }
-  assert.equal(startedSwitch(normalize({ status: todo })).disabled, false);
-});
-
-test("only an undefined Issue.status retries an issue page without the status selection", async () => {
+test("unsupported status fields and permission failures propagate without retry", async () => {
   const missing = {
     extensions: {
       code: "undefinedField",
@@ -115,7 +103,7 @@ test("only an undefined Issue.status retries an issue page without the status se
     },
   };
   for (const [error, expected] of [
-    [missing, null],
+    [missing, "incomplete"],
     [
       {
         type: "FORBIDDEN",
@@ -148,19 +136,13 @@ test("only an undefined Issue.status retries an issue page without the status se
       },
     );
     const result = collect(repo, adapter);
-    if (expected) {
-      await assert.rejects(result, { code: expected });
-      assert.equal(queries.length, 1);
-    } else {
-      const snapshot = await result;
-      assert.equal(snapshot.issues[0].githubStatusKnown, false);
-      assert.match(queries[0], /status\{name category\{key\}/);
-      assert.doesNotMatch(queries[1], /status\{/);
-    }
+    await assert.rejects(result, { code: expected });
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0], /labels\(/);
   }
 });
 
-test("old snapshots refresh full history once, including unsupported repositories", async () => {
+test("legacy snapshots refresh full history once", async () => {
   const queries = [];
   const request = githubRequest({
     issues: ({ query }) => {
@@ -169,7 +151,7 @@ test("old snapshots refresh full history once, including unsupported repositorie
     },
   });
   const old = await collect(repo, request);
-  delete old.issues[0].githubStatusKnown;
+  old.version = 1;
   const fresh = await collect(repo, request, undefined, { previous: old });
   await collect(repo, request, undefined, { previous: fresh });
   assert.match(queries[1], /CREATED_AT/);
@@ -182,6 +164,7 @@ test("incremental updates follow Todo, draft PR progress and review without chan
     [todo, "todo"],
     [progress, "started"],
     [review, "review"],
+    [backlog, "backlog"],
   ]) {
     const request = githubRequest({
       issues: ({ query }) => {
@@ -196,7 +179,7 @@ test("incremental updates follow Todo, draft PR progress and review without chan
     });
     previous = await collect(repo, request, undefined, { previous });
     const [issue] = previous.issues;
-    assert.deepEqual(issue.labels, []);
+    assert.equal(issue.labels, undefined);
     assert.equal(issueFilter(issue), filter);
   }
 });
