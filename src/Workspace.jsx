@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
+import { CheckIcon, ChevronDownIcon, SearchIcon } from "@primer/octicons-react";
 import { RegistrationDialog } from "./RegistrationDialog.jsx";
 import { RepositoryRegistration } from "./RepositoryRegistration.jsx";
 import { App } from "./App.jsx";
@@ -86,6 +86,17 @@ async function completeLogin() {
 function RepositoryPicker({ repos, current, disabled }) {
   const id = useId();
   const trigger = useRef(null);
+  const searchInput = useRef(null);
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const matches = repos.filter(({ repo }) => repo.toLowerCase().includes(term));
+
+  function select(repo, element) {
+    element.closest("[popover]").hidePopover();
+    trigger.current.focus();
+    if (repo !== current) choose(repo);
+  }
+
   return (
     <div className="repo-select-wrap">
       <button
@@ -111,7 +122,10 @@ function RepositoryPicker({ repos, current, disabled }) {
         role="dialog"
         aria-label="リポジトリを選択"
         onBeforeToggle={(event) => {
-          if (event.newState !== "open") return;
+          if (event.newState !== "open") {
+            setQuery("");
+            return;
+          }
           const rect = trigger.current.getBoundingClientRect();
           const style = event.currentTarget.style;
           style.setProperty("--repo-menu-left", `${Math.round(rect.left)}px`);
@@ -120,6 +134,10 @@ function RepositoryPicker({ repos, current, disabled }) {
             `${Math.round(rect.bottom + 6)}px`,
           );
         }}
+        onToggle={(event) => {
+          if (event.newState === "open")
+            searchInput.current.focus({ preventScroll: true });
+        }}
         onKeyDown={
           current
             ? undefined
@@ -127,24 +145,43 @@ function RepositoryPicker({ repos, current, disabled }) {
         }
       >
         <h2>リポジトリ</h2>
+        <form
+          className="header-search-input repo-picker-search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (term && !disabled && matches.length)
+              select(matches[0].repo, event.currentTarget);
+          }}
+        >
+          <SearchIcon size={15} aria-hidden="true" />
+          <input
+            ref={searchInput}
+            role="searchbox"
+            inputMode="search"
+            aria-label="リポジトリを絞り込む"
+            placeholder="リポジトリを絞り込む"
+            autoComplete="off"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </form>
         <div className="status-options">
-          {repos?.map(({ repo }) => (
+          {matches.map(({ repo }) => (
             <button
               key={repo}
               type="button"
               disabled={disabled}
               aria-current={repo === current}
-              onClick={(event) => {
-                event.currentTarget.closest("[popover]").hidePopover();
-                trigger.current.focus();
-                if (repo !== current) choose(repo);
-              }}
+              onClick={(event) => select(repo, event.currentTarget)}
             >
               <CheckIcon size={16} aria-hidden="true" />
               <span>{repo}</span>
             </button>
           ))}
         </div>
+        {!matches.length && (
+          <p role="status">一致するリポジトリがありません。</p>
+        )}
       </div>
     </div>
   );

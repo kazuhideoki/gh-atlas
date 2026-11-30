@@ -1655,6 +1655,22 @@ kbd {
   right: auto;
   max-height: calc(100dvh - var(--repo-menu-top, 56px) - 8px);
 }
+.repo-menu-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.repo-picker-search {
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+.repo-menu-panel .status-options {
+  overflow: auto;
+}
+.repo-menu-panel p {
+  margin: 6px 8px;
+  font-size: 13px;
+  color: #657188;
+}
 .repo-menu-panel .status-options span {
   min-width: 0;
   overflow-wrap: anywhere;
