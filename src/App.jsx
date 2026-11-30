@@ -57,7 +57,12 @@ import {
   RepoIcon,
 } from "@primer/octicons-react";
 import "@xyflow/react/dist/style.css";
-import { project, statusText } from "../lib/graph.mjs";
+import {
+  issueFilter,
+  filterLabels,
+  statusBasis,
+} from "../lib/issue-status.mjs";
+import { project } from "../lib/graph.mjs";
 import {
   dependencyView,
   prerequisiteState,
@@ -121,9 +126,11 @@ function IssueStateIcon({ issue }) {
       : issue.state === "closed"
         ? issue.status === "completed"
           ? IssueClosedIcon
-          : issue.status === "not_planned"
-            ? SkipIcon
-            : QuestionIcon
+          : issue.status === "duplicate"
+            ? CopyIcon
+            : issue.status === "not_planned"
+              ? SkipIcon
+              : QuestionIcon
         : QuestionIcon;
   return (
     <Icon
@@ -135,24 +142,22 @@ function IssueStateIcon({ issue }) {
 function IssueStatus({ issue }) {
   const open = issue.state === "open";
   const closed = issue.state === "closed";
-  const detail = closed
-    ? issue.status === "completed"
-      ? "Completed"
-      : issue.status === "not_planned"
-        ? "Not planned"
-        : "終了理由不明"
-    : issue.status === "unknown"
-      ? "作業状態不明"
-      : issue.status === "open"
-        ? null
-        : statusText[issue.status];
+  const filter = issueFilter(issue);
+  const detail =
+    filter === "backlog"
+      ? null
+      : issue.githubStatus?.category === "started" && issue.status === "started"
+        ? issue.githubStatus.name
+        : filterLabels[filter];
   return (
     <>
       <span className={`issue-state ${issue.state} ${issue.status}`}>
         <IssueStateIcon issue={issue} />
         {open ? "Open" : closed ? "Closed" : "状態不明"}
       </span>
-      {detail && <span className="issue-status-detail">{detail}</span>}
+      {detail && (
+        <span className={`issue-status-detail ${filter}`}>{detail}</span>
+      )}
     </>
   );
 }
@@ -253,7 +258,7 @@ function CandidateBadge({ count }) {
   return (
     <span
       className="candidate-badge"
-      title="作業状態ラベルなし・未解消の依存なし・関係取得済み・対応するOpen／Draft PRなし。完了条件や先行できる範囲はIssue本文で確認できます。"
+      title="未着手の Open Issue・未解消の依存なし・関係取得済み・対応するOpen／Draft PRなし。完了条件や先行できる範囲はIssue本文で確認できます。"
     >
       {count === undefined ? "着手候補" : `着手候補 ${count}件`}
     </span>
@@ -281,7 +286,7 @@ function IssueNode({ id, data, selected }) {
   return (
     <div
       data-issue-id={id}
-      className={`issue-node ${i.state === "open" ? `work-status-${i.status}` : ""} ${i.state === "closed" ? "is-closed" : ""} ${data.relationMuted ? "relation-muted" : ""} ${expanded ? "region" : ""} ${candidate ? "is-candidate" : ""} ${selected ? "selected" : ""} ${boundary ? "boundary" : ""} ${prerequisite ? `is-prerequisite prerequisite-${prerequisite.state}` : ""}`}
+      className={`issue-node ${i.state === "open" ? `work-status-${issueFilter(i)}` : ""} ${i.state === "closed" ? "is-closed" : ""} ${data.relationMuted ? "relation-muted" : ""} ${expanded ? "region" : ""} ${candidate ? "is-candidate" : ""} ${selected ? "selected" : ""} ${boundary ? "boundary" : ""} ${prerequisite ? `is-prerequisite prerequisite-${prerequisite.state}` : ""}`}
     >
       {emoji && (
         <span className="issue-emoji-watermark" aria-hidden="true">
@@ -638,10 +643,7 @@ function MapApp({ repo, repoSelect, repoManage }) {
                 "all",
                 "open",
                 "closed",
-                "started",
-                "completed",
-                "not_planned",
-                "unknown",
+                ...Object.keys(filterLabels),
               ].includes(saved.status)
                 ? saved.status
                 : defaults.status,
@@ -1596,6 +1598,12 @@ function MapApp({ repo, repoSelect, repoManage }) {
                   {issue && (
                     <>
                       <IssueStatus issue={issue} />
+                      <span>
+                        GitHub ステータス：
+                        {issue.githubStatus?.name ??
+                          (issue.githubStatusKnown ? "未設定" : "取得不可")}
+                      </span>
+                      <span>判定根拠：{statusBasis(issue)}</span>
 
                       {!issue.dependenciesKnown && <span>依存取得不明</span>}
                     </>

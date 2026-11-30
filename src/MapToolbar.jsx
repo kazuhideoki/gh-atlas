@@ -4,7 +4,7 @@ import {
   KebabHorizontalIcon,
   QuestionIcon,
 } from "@primer/octicons-react";
-import { statusText } from "../lib/graph.mjs";
+import { filterLabels } from "../lib/issue-status.mjs";
 import MapSearch from "./MapSearch.jsx";
 import RefreshStatus, { refreshInfo } from "./RefreshStatus.jsx";
 import RepositoryMenuActions from "./RepositoryMenuActions.jsx";
@@ -27,7 +27,8 @@ export default function MapToolbar({
   const { snapshot } = state;
   const hostedScope = snapshot?.scopeMode === "open-and-closed-children";
   const labels = {
-    ...statusText,
+    ...filterLabels,
+    open: "Open",
     all: hostedScope ? "Open＋親がOpenのClosed" : "すべての状態",
     closed: hostedScope ? "親がOpenのClosed" : "Closed",
   };
@@ -141,10 +142,7 @@ export default function MapToolbar({
         {statusOptions(["open", "all", "closed"], "Issueの開閉")}
         <details className="other-statuses">
           <summary>その他の状態</summary>
-          {statusOptions(
-            ["started", "completed", "not_planned", "unknown"],
-            "作業状態と終了理由",
-          )}
+          {statusOptions(Object.keys(filterLabels), "作業状態と終了理由")}
         </details>
         <label className="status-checkbox">
           <input

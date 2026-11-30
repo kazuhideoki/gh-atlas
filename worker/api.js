@@ -17,7 +17,8 @@ import {
   editDependency,
 } from "../lib/dependency-edit.mjs";
 import { LayoutStore, layoutApi } from "../lib/layout.mjs";
-import { collect, normalizeIssue } from "../lib/github.mjs";
+import { issueStatusFields } from "../lib/issue-status.mjs";
+import { collect } from "../lib/github.mjs";
 import {
   githubReconciliationRequest,
   githubRequest,
@@ -226,8 +227,7 @@ export function createApi({
         const result = await changeStarted(issue.number, input.started);
         if (result.state.toLowerCase() !== "open")
           throw new Error("Started status not confirmed");
-        const { state, status, labels } = normalizeIssue(result, repo);
-        return patchIssue(snapshot, issue.id, { state, status, labels });
+        return patchIssue(snapshot, issue.id, issueStatusFields(result));
       },
       failure: () => "着手状態を確認できませんでした。再取得してください。",
     },
@@ -240,10 +240,7 @@ export function createApi({
         const result = await closeIssue(issue.number, input.comment);
         if (result.state !== "closed" || result.state_reason !== "completed")
           throw new Error("Close not confirmed");
-        return patchIssue(snapshot, issue.id, {
-          state: "closed",
-          status: "completed",
-        });
+        return patchIssue(snapshot, issue.id, issueStatusFields(result));
       },
       failure: closeErrorMessage,
     },
