@@ -122,6 +122,7 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     GITHUB_CLIENT_SECRET: "test-secret",
   };
   let owner = 123;
+  let grantExpiresIn = 600;
   let repoResponse = () =>
     Response.json({
       id: 1,
@@ -134,7 +135,10 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
       assert.equal(body.code_verifier, verifier);
       assert.equal(body.redirect_uri, origin + "/callback");
       return body.code === "valid-code"
-        ? Response.json({ access_token: githubToken, expires_in: 600 })
+        ? Response.json({
+            access_token: githubToken,
+            expires_in: grantExpiresIn,
+          })
         : Response.json({ error: "bad_verification_code" });
     }
     assert.equal(options.headers.Authorization, "Bearer " + githubToken);
@@ -340,4 +344,22 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   );
   assert.equal((await repos({ Cookie: cookie })).status, 401);
   assert.equal((await logout({ Origin: origin })).status, 200);
+
+  const issuedAt = Date.now();
+  const weekInSeconds = 604800;
+  t.mock.timers.enable({ apis: ["Date"], now: issuedAt });
+  for (const expiresIn of [undefined, 2 * weekInSeconds]) {
+    grantExpiresIn = expiresIn;
+    t.mock.timers.setTime(issuedAt);
+    const response = await exchange();
+    assert.equal(response.status, 200);
+    const sessionCookie = response.headers.get("Set-Cookie");
+    assert.match(sessionCookie, /; Max-Age=604800;/);
+    const headers = { Cookie: sessionCookie.split(";")[0] };
+    const expires = issuedAt + weekInSeconds * 1000;
+    t.mock.timers.setTime(expires - 1);
+    assert.equal((await repos(headers)).status, 200);
+    t.mock.timers.setTime(expires);
+    assert.equal((await repos(headers)).status, 401);
+  }
 });
