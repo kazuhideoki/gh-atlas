@@ -38,6 +38,15 @@ export default function Markdown({ children = "", baseUrl }) {
         return <p {...props}>{content}</p>;
       case "heading":
         return React.createElement(`h${node.depth}`, props, content);
+      case "footnoteReference":
+        return <sup {...props}>[{node.label ?? node.identifier}]</sup>;
+      case "footnoteDefinition":
+        return (
+          <aside {...props}>
+            <strong>[{node.label ?? node.identifier}]</strong>
+            {content}
+          </aside>
+        );
       case "delete":
         return <del {...props}>{content}</del>;
       case "table": {

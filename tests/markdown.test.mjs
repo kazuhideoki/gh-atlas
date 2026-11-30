@@ -71,3 +71,12 @@ test("GFM tables, task lists, strikethrough and literal URLs render safely", () 
   assert.ok(!boxes[1].includes("checked"));
   assert.doesNotMatch(html, /<img|href="javascript:/);
 });
+
+test("GFM footnotes keep matching labels in the reference and definition", () => {
+  const html = render("Result[^note].\n\n[^note]: qualification");
+  assert.match(html, /<sup>\[note\]<\/sup>/);
+  assert.match(
+    html,
+    /<aside><strong>\[note\]<\/strong><p>qualification<\/p><\/aside>/,
+  );
+});
