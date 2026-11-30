@@ -1,21 +1,16 @@
 import { useRef } from "react";
 import {
   CheckIcon,
-  GearIcon,
-  TerminalIcon,
   KebabHorizontalIcon,
   QuestionIcon,
 } from "@primer/octicons-react";
 import { statusText } from "../lib/graph.mjs";
 import MapSearch from "./MapSearch.jsx";
 import RefreshStatus, { refreshInfo } from "./RefreshStatus.jsx";
-import ViewSwitch from "./ViewSwitch.jsx";
+import RepositoryMenuActions from "./RepositoryMenuActions.jsx";
 
 export default function MapToolbar({
-  repoSelect,
   repoManage,
-  mode,
-  onModeChange,
   view,
   set,
   state,
@@ -101,14 +96,7 @@ export default function MapToolbar({
   }
 
   return (
-    <header className="app-header map-header">
-      <div className="header-primary">
-        <h1 className="atlas-title">
-          gh-atlas<span className="sr-only"> / 開発マップ</span>
-        </h1>
-        {repoSelect}
-        <ViewSwitch mode={mode} onChange={onModeChange} />
-      </div>
+    <>
       <div className="header-secondary">
         <MapSearch
           ref={searchRef}
@@ -176,38 +164,11 @@ export default function MapToolbar({
           message={message}
           refresh={refresh}
         />
-        {repoManage && (
-          <button
-            type="button"
-            className="status-action"
-            disabled={repoManage.disabled}
-            aria-expanded={repoManage.open}
-            onClick={() => {
-              panel.current.hidePopover();
-              repoManage.toggle();
-            }}
-          >
-            <GearIcon size={16} aria-hidden="true" />
-            <span className="menu-action-label">リポジトリ管理</span>
-            <span className="menu-action-meta">
-              {repoManage.writable ? "編集可" : "読み取り専用"}
-            </span>
-          </button>
-        )}
-        {repoManage && (
-          <button
-            type="button"
-            className="status-action"
-            onClick={() => {
-              panel.current.hidePopover();
-              trigger.current.focus();
-              repoManage.openRegistration();
-            }}
-          >
-            <TerminalIcon size={16} aria-hidden="true" />
-            <span className="menu-action-label">Skill・Hook の登録・解除</span>
-          </button>
-        )}
+        <RepositoryMenuActions
+          repoManage={repoManage}
+          panel={panel}
+          trigger={trigger}
+        />
         <button
           type="button"
           className="status-action"
@@ -221,6 +182,6 @@ export default function MapToolbar({
           操作一覧・ヘルプ
         </button>
       </div>
-    </header>
+    </>
   );
 }

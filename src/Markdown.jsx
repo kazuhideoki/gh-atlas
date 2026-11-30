@@ -1,6 +1,11 @@
 import React, { useMemo } from "react";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
+import { gfm } from "micromark-extension-gfm";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+
+const options = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
+
 // React escapes text; raw HTML is never inserted into the document.
 function safeUrl(value, baseUrl) {
   try {
@@ -14,7 +19,7 @@ function safeUrl(value, baseUrl) {
 }
 
 export default function Markdown({ children = "", baseUrl }) {
-  const tree = useMemo(() => fromMarkdown(children), [children]);
+  const tree = useMemo(() => fromMarkdown(children, options), [children]);
   const definitions = new Map();
   function collect(node) {
     if (node.type === "definition") definitions.set(node.identifier, node);
@@ -33,6 +38,30 @@ export default function Markdown({ children = "", baseUrl }) {
         return <p {...props}>{content}</p>;
       case "heading":
         return React.createElement(`h${node.depth}`, props, content);
+      case "delete":
+        return <del {...props}>{content}</del>;
+      case "table": {
+        const rows = node.children.map((row, rowIndex) => {
+          const Cell = rowIndex === 0 ? "th" : "td";
+          return (
+            <tr key={rowIndex}>
+              {node.align.map((align, i) => (
+                <Cell key={i} style={{ textAlign: align || undefined }}>
+                  {row.children[i]?.children.map(render)}
+                </Cell>
+              ))}
+            </tr>
+          );
+        });
+        return (
+          <div {...props} className="pr-markdown-table">
+            <table>
+              <thead>{rows[0]}</thead>
+              <tbody>{rows.slice(1)}</tbody>
+            </table>
+          </div>
+        );
+      }
       case "strong":
         return <strong {...props}>{content}</strong>;
       case "emphasis":
@@ -56,7 +85,19 @@ export default function Markdown({ children = "", baseUrl }) {
           <ul {...props}>{content}</ul>
         );
       case "listItem":
-        return <li {...props}>{content}</li>;
+        return (
+          <li {...props}>
+            {typeof node.checked === "boolean" && (
+              <input
+                type="checkbox"
+                checked={node.checked}
+                disabled
+                aria-label={node.checked ? "完了" : "未完了"}
+              />
+            )}
+            {content}
+          </li>
+        );
       case "break":
         return <br {...props} />;
       case "thematicBreak":

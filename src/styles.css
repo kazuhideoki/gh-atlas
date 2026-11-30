@@ -8,7 +8,6 @@
 [hidden] {
   display: none !important;
 }
-.app.pr-mode > .map-chrome,
 .app.pr-mode > .workspace {
   display: none;
 }
@@ -352,6 +351,19 @@
 .pr-markdown :is(h1, h2) {
   padding-bottom: 8px;
   border-bottom: 1px solid #e4e7eb;
+}
+.pr-markdown-table {
+  overflow-x: auto;
+}
+.pr-markdown table {
+  border-collapse: collapse;
+}
+.pr-markdown :is(th, td) {
+  padding: 5px 10px;
+  border: 1px solid #dce2eb;
+}
+.pr-markdown input[type="checkbox"] {
+  margin-right: 0.4em;
 }
 .pr-markdown p {
   margin: 0 0 12px;
@@ -1423,6 +1435,9 @@ kbd {
   min-width: 0;
   flex: 0 1 auto;
 }
+.pr-header-slot {
+  display: contents;
+}
 .header-secondary {
   display: flex;
   align-items: center;
@@ -1738,12 +1753,12 @@ kbd {
 .refresh-warning {
   color: #805000;
 }
-.map-chrome + .workspace .react-flow__minimap {
+.app > .workspace .react-flow__minimap {
   margin-left: 48px;
   width: 155px;
   height: 98px;
 }
-.map-chrome + .workspace .react-flow__minimap svg {
+.app > .workspace .react-flow__minimap svg {
   width: 100%;
   height: 100%;
 }
