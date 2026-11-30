@@ -1666,6 +1666,9 @@ kbd {
 .repo-menu-panel .status-options {
   overflow: auto;
 }
+.repo-menu-panel .status-options button:focus-visible {
+  outline-offset: -2px;
+}
 .repo-menu-panel p {
   margin: 6px 8px;
   font-size: 13px;
