@@ -4,7 +4,7 @@ metadata:
   github-path: skills/gh-atlas-issues
   github-ref: refs/heads/main
   github-repo: https://github.com/kazuhideoki/gh-atlas
-  github-tree-sha: 24dde8365d48c21801ee8b809d14e560587bd96d
+  github-tree-sha: 897df40fb35e918efa93cd43de62a9cf18bc6f20
 name: gh-atlas-issues
 ---
 
