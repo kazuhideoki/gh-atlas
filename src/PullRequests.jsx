@@ -993,7 +993,15 @@ export default function PullRequests({
                 最新情報を取得
               </button>
             </div>
-            {blockReason && <p className="muted">{blockReason}</p>}
+            {permissions?.mergeOnGitHub && chosen.status === "open" ? (
+              <p className="muted">
+                ホスト版では{" "}
+                <GitHubLink url={chosen.url}>GitHub の PR 画面</GitHubLink>
+                でマージしてください。
+              </p>
+            ) : (
+              blockReason && <p className="muted">{blockReason}</p>
+            )}
             {!blockReason && (
               <p className="muted">
                 GitHubの条件を満たしています。内容を確認してマージを判断してください。

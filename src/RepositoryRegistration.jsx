@@ -23,7 +23,7 @@ export function RepositoryRegistration({ add, close }) {
   const [since, setSince] = useState("");
   const [manual, setManual] = useState("");
   const [adding, setAdding] = useState(false);
-  const [addError, setAddError] = useState("");
+  const [addError, setAddError] = useState(null);
 
   useEffect(() => {
     dialog.current.showModal();
@@ -52,11 +52,11 @@ export function RepositoryRegistration({ add, close }) {
 
   async function register(repo) {
     setAdding(true);
-    setAddError("");
+    setAddError(null);
     try {
       await add(repo);
     } catch (error) {
-      setAddError(error.message);
+      setAddError(error);
     } finally {
       setAdding(false);
     }
@@ -166,7 +166,16 @@ export function RepositoryRegistration({ add, close }) {
         </button>
       </div>
       {loadError && <p role="alert">{loadError}</p>}
-      {addError && <p role="alert">{addError}</p>}
+      {addError && (
+        <p role="alert">
+          {addError.message}{" "}
+          {addError.installationUrl && (
+            <a href={addError.installationUrl} target="_blank" rel="noreferrer">
+              GitHub App をインストール
+            </a>
+          )}
+        </p>
+      )}
       {listing &&
         (visible.length ? (
           <ul className="repository-candidates">

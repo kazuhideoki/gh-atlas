@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -22,7 +23,7 @@ const { createWorker } = await import(
 const origin = "https://atlas.example";
 const verifier = "a".repeat(43);
 const cookieName = "__Host-gh-atlas-session";
-const githubToken = "test-github-token";
+const githubToken = "ghu_test-github-token";
 
 test("Worker initializes each DB once and retries a failed batch", async (t) => {
   const worker = createWorker(new Map());
@@ -40,8 +41,9 @@ test("Worker initializes each DB once and retries a failed batch", async (t) => 
         DB,
         GH_ATLAS_OWNER_ID: "123",
         GH_ATLAS_SECRET: Buffer.alloc(32, 1).toString("base64"),
-        GITHUB_CLIENT_ID: "test-client",
-        GITHUB_CLIENT_SECRET: "test-secret",
+        GITHUB_APP_SLUG: "test-atlas",
+        GITHUB_APP_CLIENT_ID: "test-client",
+        GITHUB_APP_CLIENT_SECRET: "test-secret",
       })
     ).status;
 
@@ -118,9 +120,11 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     DB,
     GH_ATLAS_OWNER_ID: "123",
     GH_ATLAS_SECRET: Buffer.alloc(32, 1).toString("base64"),
-    GITHUB_CLIENT_ID: "test-client",
-    GITHUB_CLIENT_SECRET: "test-secret",
+    GITHUB_APP_SLUG: "test-atlas",
+    GITHUB_APP_CLIENT_ID: "test-client",
+    GITHUB_APP_CLIENT_SECRET: "test-secret",
   };
+  let grantToken = githubToken;
   let owner = 123;
   let grantExpiresIn = 600;
   let repoResponse = () =>
@@ -132,11 +136,13 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "https://github.com/login/oauth/access_token") {
       const body = JSON.parse(options.body);
+      assert.equal(body.client_id, env.GITHUB_APP_CLIENT_ID);
+      assert.equal(body.client_secret, env.GITHUB_APP_CLIENT_SECRET);
       assert.equal(body.code_verifier, verifier);
       assert.equal(body.redirect_uri, origin + "/callback");
       return body.code === "valid-code"
         ? Response.json({
-            access_token: githubToken,
+            access_token: grantToken,
             expires_in: grantExpiresIn,
           })
         : Response.json({ error: "bad_verification_code" });
@@ -170,6 +176,9 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   const repos = (headers) => call("/api/repos", { headers });
 
   for (const invalid of [
+    { GITHUB_APP_CLIENT_ID: undefined },
+    { GITHUB_APP_CLIENT_SECRET: undefined },
+    { GITHUB_APP_SLUG: "not/a/slug" },
     { GH_ATLAS_OWNER_ID: undefined },
     { GH_ATLAS_OWNER_ID: "invalid" },
     { GH_ATLAS_SECRET: undefined },
@@ -208,6 +217,9 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     (await exchange({ code: "invalid-code", verifier })).status,
     401,
   );
+  grantToken = "gho_legacy";
+  assert.equal((await exchange()).status, 401);
+  grantToken = githubToken;
   owner = 456;
   const denied = await exchange();
   assert.equal(denied.status, 403);
@@ -239,6 +251,19 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     401,
   );
   assert.equal((await repos({ Cookie: cookie + "; " + cookie })).status, 401);
+
+  const oldSession = crypto.randomUUID();
+  const legacyDigest = createHash("sha256")
+    .update("cookie:" + oldSession)
+    .digest("base64");
+  sqlite
+    .prepare("INSERT INTO atlas_sessions VALUES(?,?,?,?)")
+    .run(legacyDigest, env.GH_ATLAS_OWNER_ID, stored.secret, stored.expires);
+  assert.equal(
+    (await repos({ Cookie: cookieName + "=" + oldSession })).status,
+    401,
+  );
+  sqlite.prepare("DELETE FROM atlas_sessions WHERE digest=?").run(legacyDigest);
 
   // The repo registration request must use the decrypted GitHub grant.
   const add = await call(
@@ -303,6 +328,19 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     assert.equal(response.headers.get("X-Atlas-Auth"), null);
     assert.ok((await response.json()).error);
   }
+  repoResponse = () => new Response(null, { status: 404 });
+  const missing = await register("test/missing");
+  assert.equal(missing.status, 404);
+  assert.equal(
+    (await missing.json()).installationUrl,
+    "https://github.com/apps/test-atlas/installations/new",
+  );
+  const merge = await call(
+    "/api/repos/test/repo/pulls/1/merge",
+    post({}, { Cookie: cookie }),
+  );
+  assert.equal(merge.status, 403);
+  assert.match((await merge.json()).error, /GitHub 上でマージ/);
   repoResponse = () => new Response(null, { status: 401 });
   assert.equal((await configure('{"writable":false}')).status, 403);
   repoResponse = () => Response.json({ id: 1, full_name: "test/renamed" });

@@ -6,7 +6,10 @@ import {
   logout,
 } from "./auth.js";
 import { handleApi } from "./api.js";
-import { repositoryCandidates } from "./repository-candidates.js";
+import {
+  installationUrl,
+  repositoryCandidates,
+} from "./repository-candidates.js";
 import { json, rejectsOrigin, sessionRequired } from "./http.js";
 import { JsonBodyError, readJsonBody } from "../lib/json-body.mjs";
 import { normalizeRepo, validRepo } from "../lib/repo.mjs";
@@ -19,7 +22,7 @@ const moved = () =>
     409,
   );
 
-async function repositoryInfo(token, repo) {
+async function repositoryInfo(token, repo, appSlug) {
   try {
     const response = await github(token, "/repos/" + repo);
     if ([301, 308].includes(response.status)) return moved();
@@ -37,6 +40,15 @@ async function repositoryInfo(token, repo) {
               "GitHub の取得制限に達しました。時間を置いて再実行してください。",
           },
           429,
+        );
+      if (status === 404 && appSlug)
+        return json(
+          {
+            error:
+              "リポジトリ名を確認してください。GitHub App が未インストールの場合は、対象のリポジトリにインストールしてください。",
+            installationUrl: installationUrl(appSlug),
+          },
+          404,
         );
       if ([401, 403, 404].includes(status))
         return json(
@@ -77,12 +89,13 @@ async function dispatch(request, env, ctx, localToken) {
     if (!authConfigured(env))
       return json({ error: "GitHub 認証の設定が不正です" }, 503);
     if (path === "/api/auth/config" && method === "GET")
-      return json({ clientId: env.GITHUB_CLIENT_ID });
+      return json({ clientId: env.GITHUB_APP_CLIENT_ID });
     if (path === "/api/auth/exchange" && method === "POST")
       return exchange(request, env);
     if (path === "/api/auth/logout" && method === "POST")
       return logout(request, env);
   }
+  const appSlug = localToken ? null : env.GITHUB_APP_SLUG;
   const token = localToken || (await authenticate(request, env));
   if (!token) return sessionRequired();
   if (path === "/api/repos/candidates" && ["GET", "POST"].includes(method))
@@ -104,7 +117,7 @@ async function dispatch(request, env, ctx, localToken) {
     const input = await readJsonBody(request, 2048, { requireJson: true });
     const repo = normalizeRepo(input?.repo);
     if (!repo) return json({ error: "owner/repo 形式で入力してください" }, 400);
-    const info = await repositoryInfo(token, repo);
+    const info = await repositoryInfo(token, repo, appSlug);
     if (info instanceof Response) return info;
     const inserted = await env.DB.prepare(
       "INSERT INTO atlas_repos(repo,github_id) VALUES(?,?) ON CONFLICT DO NOTHING RETURNING repo",
@@ -145,6 +158,12 @@ async function dispatch(request, env, ctx, localToken) {
     return json({ repo });
   }
   const resource = match[2];
+  if (
+    appSlug &&
+    method === "POST" &&
+    /^\/pulls\/[1-9]\d*\/merge$/.test(resource)
+  )
+    return json({ error: "ホスト版では GitHub 上でマージしてください" }, 403);
   const setting = !resource && method === "PATCH";
   let enableWrites;
   if (setting) {
@@ -158,7 +177,7 @@ async function dispatch(request, env, ctx, localToken) {
   let writable = Boolean(row.writable);
   let canPush = false;
   if (!usesOnlyD1) {
-    const meta = await repositoryInfo(token, repo);
+    const meta = await repositoryInfo(token, repo, appSlug);
     if (meta instanceof Response) return meta;
     if (
       meta.id !== row.github_id ||
@@ -193,6 +212,10 @@ async function dispatch(request, env, ctx, localToken) {
     writable,
   );
   const data = await result.json();
+  if (appSlug && data.permissions) {
+    data.permissions.canMerge = false;
+    data.permissions.mergeOnGitHub = true;
+  }
   if (!writable && data.permissions)
     for (const key of ["canMerge", "canClose", "canChangeDraft"])
       data.permissions[key] = false;

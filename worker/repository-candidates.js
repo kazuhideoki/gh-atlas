@@ -74,6 +74,9 @@ async function listRepositories(token, appSlug) {
   return [...repositories.values()];
 }
 
+export const installationUrl = (slug) =>
+  `https://github.com/apps/${slug}/installations/new`;
+
 export async function repositoryCandidates(env, token, local, refresh) {
   const appSlug =
     !local && /^[a-z0-9-]+$/.test(env.GITHUB_APP_SLUG ?? "")
@@ -122,7 +125,7 @@ export async function repositoryCandidates(env, token, local, refresh) {
       registeredAs: registered.get(id) ?? null,
     })),
     installationUrl: appSlug
-      ? `https://github.com/apps/${appSlug}/installations/new`
+      ? installationUrl(appSlug)
       : "https://github.com/settings/installations",
   });
 }
