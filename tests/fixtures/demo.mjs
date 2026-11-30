@@ -26,7 +26,14 @@ export function demo() {
     parent: parent ? `${repo}#${parent}` : null,
     state: status === "completed" ? "closed" : "open",
     url: `https://github.com/${repo}/issues/${number}`,
-    labels: [],
+    githubStatusKnown: status !== "unknown",
+    githubStatus:
+      status === "started"
+        ? { name: "In progress", category: "started" }
+        : status === "completed"
+          ? { name: "Done", category: "completed" }
+          : null,
+    stateReason: status === "completed" ? "completed" : "",
     boundary: number === 113,
     parentKnown: true,
     childrenKnown: true,
