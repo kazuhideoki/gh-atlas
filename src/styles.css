@@ -362,6 +362,12 @@
   padding: 5px 10px;
   border: 1px solid #dce2eb;
 }
+.pr-markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+.pr-markdown input[type="checkbox"] + p {
+  display: inline;
+}
 .pr-markdown input[type="checkbox"] {
   margin-right: 0.4em;
 }
