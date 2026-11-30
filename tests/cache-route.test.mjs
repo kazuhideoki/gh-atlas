@@ -47,7 +47,7 @@ test("registered cache reads survive a GitHub outage; refresh and writes still v
   assert.equal(upstream.mock.callCount(), 0);
   for (const [path, method] of [
     ["/refresh", "POST"],
-    ["/issues/1/started", "POST"],
+    ["/issues/1/status", "POST"],
     ["", "PATCH"],
   ]) {
     assert.equal((await call(path, method)).status, 429);

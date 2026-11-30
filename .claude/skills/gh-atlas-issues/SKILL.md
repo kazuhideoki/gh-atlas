@@ -24,4 +24,4 @@ name: gh-atlas-issues
 <!-- task-map-dependency-notes:v1:end -->
 ```
 
-保存後はIssueと標準の関係を再取得し、親子、依存の向き、理由を確認する。一部だけ成功した場合はIssueリンクと未反映の関係を示す。再試行時は既に作成したIssueを使う。新しく起票しただけのIssueには着手ラベルを付けない。
+保存後はIssueと標準の関係を再取得し、親子、依存の向き、理由を確認する。一部だけ成功した場合はIssueリンクと未反映の関係を示す。再試行時は既に作成したIssueを使う。新しく起票した Issue は未着手のままにし、作業を始めるときに GitHub Issue ステータスを In progress に進める。

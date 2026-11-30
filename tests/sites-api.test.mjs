@@ -11,7 +11,6 @@ import {
 } from "../worker/api.js";
 import { githubRequest, GitHubError } from "../worker/github.js";
 import { renameIssue } from "../lib/issue-title.mjs";
-import { setIssueStarted } from "../lib/issue-started.mjs";
 
 const req = (path = "snapshot", options = {}) =>
   new Request(`https://map.test/api/${path}`, options);
@@ -43,33 +42,6 @@ test("GitHub deadline errors are classified during fetch and body reads", async 
   }
 });
 
-test("started label removal accepts a raced 404 only after readback confirms removal", async () => {
-  const repo = "example/project";
-  const label = { name: "atlas:started" };
-  for (const [deleteStatus, verified, error] of [
-    [404, { state: "open", labels: [] }, null],
-    [404, { state: "open", labels: [label] }, /Could not verify/],
-    [404, { state: "closed", labels: [] }, /Could not verify/],
-    [403, null, { status: 403 }],
-  ]) {
-    const calls = [];
-    const request = githubRequest("fake", repo, true, async (_url, init) => {
-      calls.push(init.method);
-      if (init.method === "DELETE")
-        return new Response(null, { status: deleteStatus });
-      return Response.json(
-        calls.length === 1 ? { state: "open", labels: [label] } : verified,
-      );
-    });
-    const result = setIssueStarted(request, repo, 1, false);
-    if (error) await assert.rejects(result, error);
-    else assert.deepEqual(await result, verified);
-    assert.deepEqual(
-      calls,
-      deleteStatus === 404 ? ["GET", "DELETE", "GET"] : ["GET", "DELETE"],
-    );
-  }
-});
 function memoryStore(snapshot = null) {
   let row = {
     snapshot: snapshot && JSON.stringify(snapshot),
@@ -691,10 +663,10 @@ test("confirmed issue and dependency writes survive snapshot and lease storage f
       verify: (next) => assert.equal(next.issues[0].title, "new"),
     },
     {
-      action: "started",
-      path: "issues/1/started",
-      input: { started: true },
-      handler: "changeStarted",
+      action: "status",
+      path: "issues/1/status",
+      input: { status: "In review" },
+      handler: "changeStatus",
       confirmed: {
         number: 1,
         state: "open",
@@ -789,12 +761,12 @@ test("issue writes limit streamed bytes before acquiring a lease", async () => {
   const api = createApi({
     repo,
     store: { acquireWrite },
-    changeStarted: () => {},
+    changeStatus: () => {},
   });
   const response = await api(
-    req("issues/1/started", {
+    req("issues/1/status", {
       method: "POST",
-      headers: { "x-task-map": "started" },
+      headers: { "x-task-map": "status" },
       body,
       duplex: "half",
     }),
