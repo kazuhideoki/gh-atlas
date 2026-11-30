@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { project } from "../lib/graph.mjs";
 import { collect } from "../lib/github.mjs";
 import { githubRequest, graphqlIssue, page } from "./github-fake.mjs";
 
@@ -167,4 +168,59 @@ test("unsupported embedded dependencies fall back to the REST relationship", asy
     true,
   );
   assert.equal(result.problems.length, 0);
+});
+
+test("external Closed children keep their repository on every page and never replace local peers", async () => {
+  const child = (number) =>
+    graphqlIssue("other/repo", number, {
+      state: "CLOSED",
+      stateReason: "DUPLICATE",
+      status: { name: "Duplicate", category: { key: "duplicate" } },
+    });
+  const root = issue(1, "OPEN", [child(2)]);
+  root.subIssues.pageInfo.hasNextPage = true;
+  const s = source([root, issue(2)], { nextChildren: [child(2), child(3)] });
+  const result = await collectScope(s);
+  assert.deepEqual(
+    result.issues.map((i) => i.id),
+    ["a/b#1", "a/b#2", "other/repo#2", "other/repo#3"],
+  );
+  for (const i of result.issues.filter((i) => i.boundary)) {
+    assert.equal(i.parent, "a/b#1");
+    assert.equal(i.status, "duplicate");
+  }
+  assert.equal(result.issues.find((i) => i.id === "a/b#2").state, "open");
+  for (const [status, visible] of [
+    ["open", false],
+    ["all", true],
+    ["closed", true],
+    ["duplicate", true],
+    ["completed", false],
+  ]) {
+    const graph = project(result, { status });
+    assert.equal(graph.matched.has("other/repo#2"), visible);
+    assert.equal(
+      graph.nodes.some((n) => n.id === "other/repo#2" && n.data.boundary),
+      visible,
+    );
+  }
+
+  assert.equal(s.calls.filter((c) => c.path !== "/graphql").length, 2);
+  for (const { body } of s.calls.filter((c) =>
+    c.body?.query.includes("subIssues("),
+  )) {
+    const selection = body.query.split("subIssues(")[1];
+    assert.match(selection, /status\{name category\{key\}/);
+    assert.match(selection, /repository\{nameWithOwner\}\} pageInfo/);
+  }
+});
+
+test("a missing dependency error object is recorded without losing the issue", async () => {
+  const request = githubRequest({
+    issues: [issue(1)],
+    rest: () => Promise.reject(null),
+  });
+  const snapshot = await collect(repo, request);
+  assert.equal(snapshot.issues[0].dependenciesKnown, false);
+  assert.equal(snapshot.problems[0].message, "GitHub request failed");
 });

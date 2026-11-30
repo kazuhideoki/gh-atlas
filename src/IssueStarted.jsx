@@ -1,3 +1,4 @@
+import { startedSwitch } from "../lib/issue-status.mjs";
 import { repoFetch } from "./atlas-api.js";
 import { useRef, useState } from "react";
 
@@ -11,6 +12,7 @@ export default function IssueStarted({
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const labelSwitch = startedSwitch(issue);
   async function change() {
     if (sending.current) return;
     sending.current = true;
@@ -24,7 +26,7 @@ export default function IssueStarted({
           "Content-Type": "application/json",
           "X-Task-Map": "started",
         },
-        body: JSON.stringify({ started: issue.status !== "started" }),
+        body: JSON.stringify({ started: !labelSwitch.checked }),
       });
       const result = await response.json();
       if (!response.ok)
@@ -47,22 +49,23 @@ export default function IssueStarted({
         type="button"
         className="issue-started-switch"
         role="switch"
-        aria-label="着手済み"
+        aria-label="着手ラベル"
         aria-keyshortcuts="S"
-        aria-checked={issue.status === "started"}
+        aria-checked={labelSwitch.checked}
         aria-busy={busy}
-        disabled={disabled || busy}
+        disabled={disabled || busy || labelSwitch.disabled}
         onClick={change}
       >
         <span className="issue-started-track" aria-hidden="true">
           <span />
         </span>
-        <span>着手済み</span>
+        <span>着手ラベル</span>
         <span className="issue-started-value" aria-hidden="true">
-          {busy ? "変更中…" : issue.status === "started" ? "オン" : "オフ"}
+          {busy ? "変更中…" : labelSwitch.checked ? "オン" : "オフ"}
         </span>
         <kbd aria-hidden="true">S</kbd>
       </button>
+      {labelSwitch.githubStarted && <span>GitHub ステータスで進行中</span>}
       {error && <p role="alert">{error}</p>}
     </>
   );

@@ -698,17 +698,32 @@ test("confirmed issue and dependency writes survive snapshot and lease storage f
       confirmed: {
         number: 1,
         state: "open",
+        status: { name: "In review", category: "started" },
         labels: [{ name: "atlas:started" }],
       },
-      verify: (next) => assert.equal(next.issues[0].status, "started"),
+      verify: ({ issues: [saved] }) => {
+        assert.equal(saved.status, "started");
+        assert.equal(saved.githubStatusKnown, true);
+        assert.deepEqual(saved.githubStatus, {
+          name: "In review",
+          category: "started",
+        });
+      },
     },
     {
       action: "close",
       path: "issues/1/close",
       input: { comment: "" },
       handler: "closeIssue",
-      confirmed: { state: "closed", state_reason: "completed" },
-      verify: (next) => assert.equal(next.issues[0].status, "completed"),
+      confirmed: {
+        state: "closed",
+        state_reason: "completed",
+        status: { name: "Duplicate", category: "duplicate" },
+      },
+      verify: ({ issues: [saved] }) => {
+        assert.equal(saved.status, "unknown");
+        assert.equal(saved.githubStatus.name, "Duplicate");
+      },
     },
     {
       action: "dependency",

@@ -190,14 +190,19 @@ export function githubRequest(
     if (data.errors?.length) {
       if (data.errors.some((e) => e.type === "RATE_LIMITED"))
         throw new GitHubError("rate-limit");
-      if (
-        data.errors.every(
-          (e) =>
-            e.path?.includes("blockedBy") ||
-            e.extensions?.fieldName === "blockedBy",
-        )
-      )
-        throw new GitHubError("dependency-field");
+      const missingStatus = (e) =>
+        e.extensions?.code === "undefinedField" &&
+        e.extensions.typeName === "Issue" &&
+        e.extensions.fieldName === "status";
+      const blockedByError = (e) =>
+        e.path?.at(-1) === "blockedBy" ||
+        e.extensions?.fieldName === "blockedBy";
+      if (data.errors.every((e) => missingStatus(e) || blockedByError(e)))
+        throw new GitHubError(
+          data.errors.some(missingStatus)
+            ? "issue-status-field"
+            : "dependency-field",
+        );
       if (
         data.errors.every(
           (e) =>

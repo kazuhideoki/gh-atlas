@@ -1334,12 +1334,12 @@ kbd {
 }
 
 /* Workflow uses an inner stripe; selection uses a separate outer ring. */
-.issue-node.work-status-started:not(.region) {
+.issue-node:is(.work-status-started, .work-status-review):not(.region) {
   box-shadow:
-    inset 8px 0 #0284c7,
+    inset 8px 0 var(--work-stripe, #0284c7),
     0 2px 4px #24385306;
 }
-.issue-node.work-status-started .issue-status-detail {
+.issue-node:is(.work-status-started, .work-status-review) .issue-status-detail {
   padding: 2px 6px;
   border-radius: 4px;
   font-weight: 700;
@@ -2639,4 +2639,15 @@ main > .warning {
 }
 .registration-command small:empty {
   display: none;
+}
+
+.issue-status-detail.todo {
+  color: #355e90;
+}
+.issue-node.work-status-review {
+  --work-stripe: #8250df;
+}
+.issue-node.work-status-review .issue-status-detail.review {
+  background: #f3e8ff;
+  color: #7546a3;
 }

@@ -8,6 +8,7 @@ export const page = (nodes, hasNextPage = false, endCursor = "next") => ({
 
 /** GraphQLのIssue一覧が返す1件。差分は上書きで指定する。 */
 export const graphqlIssue = (repo, number, overrides = {}) => ({
+  repository: { nameWithOwner: repo },
   number,
   title: `Issue ${number}`,
   url: `https://github.com/${repo}/issues/${number}`,
