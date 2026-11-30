@@ -1,8 +1,4 @@
 import { repoFetch } from "./atlas-api.js";
-import {
-  readRepositoryCache,
-  writeRepositoryCache,
-} from "./repository-cache.js";
 import { openGitHub } from "./open-github.js";
 import IssueClose from "./IssueClose.jsx";
 import IssueTitle from "./IssueTitle.jsx";
@@ -12,7 +8,8 @@ import DependencyReason from "./DependencyReason.jsx";
 import { dependencyTooltip } from "../lib/dependency-notes.mjs";
 import { validateDependency } from "../lib/dependency-edit.mjs";
 import { useLayoutSync } from "./useLayoutSync.js";
-import { createSnapshotPoller } from "../lib/snapshot-poll.mjs";
+import { useSnapshotSync } from "./useSnapshotSync.js";
+import ViewSwitch from "./ViewSwitch.jsx";
 import MapToolbar from "./MapToolbar.jsx";
 import { navigateHeaderMenu, toggleHeaderMenu } from "./header-menu.js";
 import IssueStarted from "./IssueStarted.jsx";
@@ -524,19 +521,12 @@ function MapApp({ repo, repoSelect, repoManage }) {
       ? "prs"
       : "issues",
   );
-  const [state, setState] = useState(() => ({
-      snapshot: readRepositoryCache(repo, "snapshot"),
-      working: true,
-      error: "",
-    })),
-    [view, setView] = useState(defaults),
+  const [headerSlot, setHeaderSlot] = useState(null);
+  const [view, setView] = useState(defaults),
     [loaded, setLoaded] = useState(false),
     [selection, setSelection] = useState(null),
     [hoveredRelation, setHoveredRelation] = useState(null),
     [notice, setNotice] = useState("");
-  const [refreshSending, setRefreshSending] = useState(false);
-  const refreshPending = useRef(false);
-  const [refreshError, setRefreshError] = useState(null);
   const selectChanged = useCallback((changes, type) => {
     const picked = changes.find(
       (c) => c.type === "select" && c.selected && !c.id.startsWith("__"),
@@ -556,8 +546,6 @@ function MapApp({ repo, repoSelect, repoManage }) {
   }, []);
   const [dependencyBusy, setDependencyBusy] = useState(false);
   const [issueActionSending, setIssueActionSending] = useState(false);
-  const issueActionsDisabled =
-    dependencyBusy || state.closing || issueActionSending;
   const [dependencyStatus, setDependencyStatus] = useState(null);
   const dependencyDrag = useRef(null);
   const dependencyConnected = useRef(false);
@@ -588,91 +576,10 @@ function MapApp({ repo, repoSelect, repoManage }) {
   const [activeId, setActiveId] = useState(null);
   const flow = useReactFlow();
   const lastFilter = useRef(null);
-  const pollSnapshot = useRef(() => {});
-  const snapshotRevision = useRef(0);
-  function applyActionSnapshot(snapshot) {
-    if (snapshot) {
-      snapshotRevision.current++;
-      writeRepositoryCache(repo, "snapshot", snapshot);
-      setState((state) => ({ ...state, snapshot }));
-    }
-    pollSnapshot.current();
-  }
-  useEffect(() => {
-    let alive = true;
-    let waitForRefresh = false;
-    async function poll({ resume = false } = {}) {
-      try {
-        const revision = snapshotRevision.current;
-        const r = await repoFetch(
-          waitForRefresh ? "/api/snapshot?wait=1" : "/api/snapshot",
-        );
-        if (!r.ok) throw Error();
-        const s = await r.json();
-        if (revision !== snapshotRevision.current) return 500;
-        if (alive) {
-          writeRepositoryCache(repo, "snapshot", s.snapshot);
-          setState(s);
-          setRefreshError((error) =>
-            s.working || Date.parse(s.snapshot?.fetchedAt) >= error?.at
-              ? null
-              : error,
-          );
-          setNotice((previous) =>
-            previous.startsWith("サーバーに接続できません") ? "" : previous,
-          );
-        }
-        if (
-          alive &&
-          s.hosted &&
-          !s.working &&
-          !s.closing &&
-          !dependencyDrag.current &&
-          !dependencyPending.current &&
-          (resume
-            ? (s.resumeRefreshAfterMs ?? s.autoRefreshAfterMs) === 0
-            : s.autoRefreshAfterMs === 0) &&
-          document.visibilityState === "visible"
-        ) {
-          // The shared server lease deduplicates requests from tabs/devices.
-          await repoFetch(
-            `/api/refresh?automatic=1${resume ? "&resume=1" : ""}`,
-            {
-              method: "POST",
-              headers: { "X-Task-Map": "refresh" },
-            },
-          );
-          return 500;
-        }
-        waitForRefresh = s.waitForRefresh === true;
-        return waitForRefresh ? 1 : s.pollAfterMs || 1500;
-      } catch {
-        if (alive)
-          setNotice(
-            "サーバーに接続できません。接続先とログイン状態を確認してください。",
-          );
-      }
-      return 5000;
-    }
-    const poller = createSnapshotPoller(poll);
-    pollSnapshot.current = poller.request;
-    const resume = () => {
-      if (document.visibilityState === "visible")
-        poller.request({ resume: true });
-    };
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
-    document.addEventListener("visibilitychange", resume);
-    poller.request({ resume: true });
-    return () => {
-      alive = false;
-      pollSnapshot.current = () => {};
-      poller.stop();
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
-      document.removeEventListener("visibilitychange", resume);
-    };
-  }, [repo]);
+  const { state, refresh, refreshSending, refreshError, applyActionSnapshot } =
+    useSnapshotSync(repo, dependencyDrag, dependencyPending, setNotice);
+  const issueActionsDisabled =
+    dependencyBusy || state.closing || issueActionSending;
   const snapshot = state.snapshot;
   const snapshotRepo = snapshot?.repo;
   useLayoutEffect(() => {
@@ -1392,55 +1299,44 @@ function MapApp({ repo, repoSelect, repoManage }) {
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
   }, []);
-  async function refresh() {
-    if (
-      refreshPending.current ||
-      state.working ||
-      state.closing ||
-      (state.hosted && state.refreshAvailableAt > Date.now())
-    )
-      return;
-    refreshPending.current = true;
-    setRefreshSending(true);
-    setRefreshError(null);
-    try {
-      const r = await repoFetch("/api/refresh", {
-        method: "POST",
-        headers: { "X-Task-Map": "refresh" },
-      });
-      if (r.status === 409) {
-        // 自動更新や別タブとの競合は現在の状態・待ち時間で案内する。
-        pollSnapshot.current();
-        return;
-      }
-      if (!r.ok) {
-        const result = await r.json();
-        throw Error(result.error || "更新を開始できませんでした。");
-      }
-      setState((s) => ({ ...s, working: true }));
-      pollSnapshot.current();
-      setNotice("");
-    } catch (e) {
-      setRefreshError({
-        message: e.message || "更新を開始できませんでした。",
-        at: Date.now(),
-      });
-    } finally {
-      refreshPending.current = false;
-      setRefreshSending(false);
-    }
-  }
 
   return (
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
       {snackbar}
+      <header className="app-header map-chrome">
+        <div className="header-primary">
+          <h1 className="atlas-title">
+            gh-atlas
+            <span className="sr-only">
+              {mode === "prs" ? " / PR一覧" : " / 開発マップ"}
+            </span>
+          </h1>
+          {repoSelect}
+          <ViewSwitch mode={mode} onChange={changeMode} />
+        </div>
+        {mode === "prs" ? (
+          <div className="pr-header-slot" ref={setHeaderSlot} />
+        ) : (
+          <MapToolbar
+            repoManage={repoManage}
+            view={view}
+            set={set}
+            state={state}
+            sending={refreshSending}
+            refreshError={refreshError?.message}
+            refresh={refresh}
+            searchRef={searchRef}
+            onJump={jump}
+            focusMap={focusMap}
+            help={() => setKeyboardDialog(true)}
+          />
+        )}
+      </header>
       <PullRequests
         repo={repo}
-        repoSelect={repoSelect}
+        headerSlot={headerSlot}
         repoManage={repoManage}
         active={mode === "prs"}
-        mode={mode}
-        onModeChange={changeMode}
         state={state}
         onSuccess={(message) => {
           if (message) showSuccess(message);
@@ -1452,24 +1348,6 @@ function MapApp({ repo, repoSelect, repoManage }) {
         }}
       />
       {keyboardDialog && <KeyboardDialog onClose={closeKeyboard} />}
-      <div className="map-chrome">
-        <MapToolbar
-          repoSelect={repoSelect}
-          repoManage={repoManage}
-          mode={mode}
-          onModeChange={changeMode}
-          view={view}
-          set={set}
-          state={state}
-          sending={refreshSending}
-          refreshError={refreshError?.message}
-          refresh={refresh}
-          searchRef={searchRef}
-          onJump={jump}
-          focusMap={focusMap}
-          help={() => setKeyboardDialog(true)}
-        />
-      </div>
       <div className="workspace">
         <main className={selection ? "has-detail" : undefined}>
           {actionWarning && (

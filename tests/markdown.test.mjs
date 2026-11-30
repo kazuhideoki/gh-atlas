@@ -50,3 +50,33 @@ test("PR Markdown never executes HTML or unsafe URL protocols", () => {
   assert.ok(!html.includes("<img"));
   assert.ok(!html.includes("hidden"));
 });
+
+test("GFM tables, task lists, strikethrough and literal URLs render safely", () => {
+  const html = render(
+    "| 進捗 | 参照 |\n| --- | ---: |\n| ~~旧~~ | https://example.com |\n\n- [x] 完了\n- [ ] <img src=x> [危険](javascript:alert)",
+  );
+  for (const fragment of [
+    "<thead>",
+    "<th>進捗</th>",
+    "<tbody>",
+    "<del>旧</del>",
+    'href="https://example.com/"',
+    "text-align:right",
+  ])
+    assert.ok(html.includes(fragment), fragment);
+  const boxes = html.match(/<input[^>]*>/g);
+  assert.equal(boxes.length, 2);
+  assert.ok(boxes.every((box) => box.includes("disabled")));
+  assert.ok(boxes[0].includes("checked"));
+  assert.ok(!boxes[1].includes("checked"));
+  assert.doesNotMatch(html, /<img|href="javascript:/);
+});
+
+test("GFM footnotes keep matching labels in the reference and definition", () => {
+  const html = render("Result[^note].\n\n[^note]: qualification");
+  assert.match(html, /<sup>\[note\]<\/sup>/);
+  assert.match(
+    html,
+    /<aside><strong>\[note\]<\/strong><p>qualification<\/p><\/aside>/,
+  );
+});

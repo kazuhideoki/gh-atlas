@@ -14,8 +14,6 @@ import {
 } from "react";
 import {
   CheckIcon,
-  GearIcon,
-  TerminalIcon,
   GitPullRequestIcon,
   GitPullRequestDraftIcon,
   GitPullRequestClosedIcon,
@@ -25,7 +23,8 @@ import {
   SearchIcon,
   LinkExternalIcon,
 } from "@primer/octicons-react";
-import ViewSwitch from "./ViewSwitch.jsx";
+import { createPortal } from "react-dom";
+import RepositoryMenuActions from "./RepositoryMenuActions.jsx";
 import Markdown from "./Markdown.jsx";
 import PullRequestStateChange from "./PullRequestStateChange.jsx";
 import { prActionShortcut } from "../lib/pr-shortcuts.mjs";
@@ -217,12 +216,10 @@ function related(pr) {
 
 export default function PullRequests({
   repo,
-  repoSelect,
+  headerSlot,
   repoManage,
   active,
   state,
-  mode,
-  onModeChange,
   onMerged,
   onSuccess,
 }) {
@@ -595,145 +592,114 @@ export default function PullRequests({
   }
   return (
     <div className="pr-workspace" hidden={!active}>
-      <header className="app-header pr-header">
-        <div className="header-primary">
-          <h1 className="atlas-title">
-            gh-atlas<span className="sr-only"> / PR一覧</span>
-          </h1>
-          {repoSelect}
-          <ViewSwitch mode={mode} onChange={onModeChange} />
-        </div>
-        <div className="header-secondary">
-          <div className="pr-search">
-            <div className="header-search-input">
-              <SearchIcon size={15} aria-hidden="true" />
-              <input
-                ref={search}
-                id="pr-search-field"
-                type="search"
-                placeholder="PR番号・タイトル・作成者で検索"
-                aria-label="PRを検索"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <kbd aria-hidden="true">/</kbd>
-            </div>
-          </div>
-          <button
-            ref={menuTrigger}
-            type="button"
-            className="header-menu-trigger"
-            popoverTarget="pr-status-panel"
-            aria-keyshortcuts="Meta+K"
-            onClick={positionMenu}
-            aria-label={`その他のメニュー（表示：${prStatusLabel}）`}
-            title="表示状態・更新・リポジトリ管理・キー操作"
-          >
-            <KebabHorizontalIcon size={16} aria-hidden="true" />
-            {prMenuIndicator && (
-              <span
-                className={`menu-indicator ${prMenuIndicator}`}
-                aria-hidden="true"
-              />
-            )}
-          </button>
-        </div>
-        <div
-          className="header-menu-panel pr-menu-panel"
-          id="pr-status-panel"
-          popover="auto"
-          ref={menuPanel}
-          role="dialog"
-          aria-label="その他のメニュー"
-          onBeforeToggle={(event) => {
-            if (event.newState === "open") positionMenu();
-          }}
-        >
-          <h2>表示状態</h2>
-          <div className="status-options" role="group" aria-label="PR状態">
-            {prStatusOptions.map(([value, label]) => (
+      {active &&
+        headerSlot &&
+        createPortal(
+          <>
+            <div className="header-secondary">
+              <div className="pr-search">
+                <div className="header-search-input">
+                  <SearchIcon size={15} aria-hidden="true" />
+                  <input
+                    ref={search}
+                    id="pr-search-field"
+                    type="search"
+                    placeholder="PR番号・タイトル・作成者で検索"
+                    aria-label="PRを検索"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <kbd aria-hidden="true">/</kbd>
+                </div>
+              </div>
               <button
+                ref={menuTrigger}
                 type="button"
-                key={value}
-                aria-pressed={status === value}
-                onClick={() => {
-                  setStatus(value);
-                  menuPanel.current?.hidePopover();
-                  menuTrigger.current?.focus();
-                }}
+                className="header-menu-trigger"
+                popoverTarget="pr-status-panel"
+                aria-keyshortcuts="Meta+K"
+                onClick={positionMenu}
+                aria-label={`その他のメニュー（表示：${prStatusLabel}）`}
+                title="表示状態・更新・リポジトリ管理・キー操作"
               >
-                <CheckIcon size={16} aria-hidden="true" />
-                {label}
+                <KebabHorizontalIcon size={16} aria-hidden="true" />
+                {prMenuIndicator && (
+                  <span
+                    className={`menu-indicator ${prMenuIndicator}`}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
-            ))}
-          </div>
-          <div className="status-refresh">
-            <button
-              type="button"
-              className="status-action"
-              disabled={loading}
-              onClick={refresh}
-            >
-              <SyncIcon size={16} aria-hidden="true" />
-              {loading ? "取得中…" : "更新"}
-            </button>
-            <p className="muted">
-              {snapshot?.demo ? "合成データ · " : ""}
-              {summary ? (
-                <>
-                  状態確認 <Updated value={summary.checkedAt} /> JST
-                </>
-              ) : (
-                "状態を取得しています"
-              )}
-            </p>
-          </div>
-          {repoManage && (
-            <button
-              type="button"
-              className="status-action"
-              disabled={repoManage.disabled}
-              aria-expanded={repoManage.open}
-              onClick={() => {
-                menuPanel.current?.hidePopover();
-                repoManage.toggle();
+            </div>
+            <div
+              className="header-menu-panel pr-menu-panel"
+              id="pr-status-panel"
+              popover="auto"
+              ref={menuPanel}
+              role="dialog"
+              aria-label="その他のメニュー"
+              onBeforeToggle={(event) => {
+                if (event.newState === "open") positionMenu();
               }}
             >
-              <GearIcon size={16} aria-hidden="true" />
-              <span className="menu-action-label">リポジトリ管理</span>
-              <span className="menu-action-meta">
-                {repoManage.writable ? "編集可" : "読み取り専用"}
-              </span>
-            </button>
-          )}
-          {repoManage && (
-            <button
-              type="button"
-              className="status-action"
-              onClick={() => {
-                menuPanel.current.hidePopover();
-                menuTrigger.current.focus();
-                repoManage.openRegistration();
-              }}
-            >
-              <TerminalIcon size={16} aria-hidden="true" />
-              <span className="menu-action-label">
-                Skill・Hook の登録・解除
-              </span>
-            </button>
-          )}
-          <details className="other-statuses pr-menu-shortcuts">
-            <summary>キー操作</summary>
-            <p className="muted">
-              ↑↓ / Ctrl+N・P: PRを選択 / / : 検索 / Enter: 詳細へ / O: GitHub /
-              D: Draft／Open確認 / M: マージ確認 / C: Close確認 / ⌘Enter /
-              Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え / ⌘K:
-              その他のメニュー / メニュー内の ↑↓・Ctrl+N・P: 項目移動 / ⌘⇧K:
-              リポジトリ選択
-            </p>
-          </details>
-        </div>
-      </header>
+              <h2>表示状態</h2>
+              <div className="status-options" role="group" aria-label="PR状態">
+                {prStatusOptions.map(([value, label]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={status === value}
+                    onClick={() => {
+                      setStatus(value);
+                      menuPanel.current?.hidePopover();
+                      menuTrigger.current?.focus();
+                    }}
+                  >
+                    <CheckIcon size={16} aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="status-refresh">
+                <button
+                  type="button"
+                  className="status-action"
+                  disabled={loading}
+                  onClick={refresh}
+                >
+                  <SyncIcon size={16} aria-hidden="true" />
+                  {loading ? "取得中…" : "更新"}
+                </button>
+                <p className="muted">
+                  {snapshot?.demo ? "合成データ · " : ""}
+                  {summary ? (
+                    <>
+                      状態確認 <Updated value={summary.checkedAt} /> JST
+                    </>
+                  ) : (
+                    "状態を取得しています"
+                  )}
+                </p>
+              </div>
+              <RepositoryMenuActions
+                repoManage={repoManage}
+                panel={menuPanel}
+                trigger={menuTrigger}
+              />
+              <details className="other-statuses pr-menu-shortcuts">
+                <summary>キー操作</summary>
+                <p className="muted">
+                  ↑↓ / Ctrl+N・P: PRを選択 / / : 検索 / Enter: 詳細へ / O:
+                  GitHub / D: Draft／Open確認 / M: マージ確認 / C: Close確認 /
+                  ⌘Enter / Ctrl+Enter: 確定 / Esc: 閉じる / V: 表示切り替え /
+                  ⌘K: その他のメニュー / メニュー内の ↑↓・Ctrl+N・P: 項目移動 /
+                  ⌘⇧K: リポジトリ選択
+                </p>
+              </details>
+            </div>
+          </>,
+          headerSlot,
+        )}
       <div className="pr-filter-bar">
         <span>
           {prs.length}件{status !== "active" ? `（${prStatusLabel}）` : ""}
