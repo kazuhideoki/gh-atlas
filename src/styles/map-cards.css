@@ -1,0 +1,207 @@
+/* GitHub issue state stays separate from workflow labels and closure reasons. */
+.issue-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.issue-state-icon {
+  flex-shrink: 0;
+}
+.issue-state.open,
+.node-top > .issue-state-icon.open {
+  color: #1a7f37;
+}
+.issue-state.closed,
+.node-top > .issue-state-icon.closed {
+  color: #656d76;
+}
+.issue-state.closed.completed,
+.node-top > .issue-state-icon.closed.completed {
+  color: #8250df;
+}
+.issue-status-detail {
+  color: #657188;
+}
+
+/* Closed cards stay readable and interactive without competing with active work. */
+.issue-node.is-closed {
+  background: #f1f3f5;
+  border-color: #d5d9df;
+  box-shadow: none;
+}
+.issue-node.is-closed .node-top .node-title {
+  color: #747d8b;
+  font-weight: 500;
+}
+.issue-node.is-closed .node-bottom,
+.issue-node.is-closed .node-bottom a,
+.issue-node.is-closed .text-button {
+  color: #747d8b;
+}
+.issue-node.is-closed.selected {
+  border-color: #2f6fe4;
+}
+kbd {
+  font:
+    11px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  border: 1px solid #dce2eb;
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: #526682;
+  white-space: nowrap;
+}
+.canvas:focus-visible,
+.inspector:focus-visible {
+  outline: 2px solid #2f6fe4;
+  outline-offset: -2px;
+}
+.react-flow__node.selected > .collection-node {
+  outline: 2px solid #2f6fe4;
+}
+.keyboard-dialog {
+  width: min(600px, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  border: 1px solid #dce2eb;
+  border-radius: 12px;
+  padding: 24px;
+  color: inherit;
+}
+.keyboard-dialog::backdrop {
+  background: #17243b66;
+}
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.keyboard-dialog dl > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 0;
+}
+.relation-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Relationship emphasis never replaces the card's workflow state. */
+.issue-node.is-prerequisite:not(.selected) {
+  border-color: #c27012;
+}
+.issue-node.is-prerequisite:not(.prerequisite-completed):not(.selected) {
+  outline: 2px solid #c27012;
+  outline-offset: 0;
+}
+.issue-node.prerequisite-completed:not(.selected) {
+  border-color: #a7b9d4;
+}
+.prerequisite-card-label {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  padding: 0 6px;
+  border: 1px solid #c27012;
+  border-radius: 4px;
+  background: #fff4e5;
+  color: #9a4d0b;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.prerequisite-card-label.completed {
+  border-color: #a7b9d4;
+  background: #f1f3f5;
+  color: #657188;
+}
+.prerequisite-card-label.unknown {
+  border-style: dashed;
+}
+
+/* Workflow uses an inner stripe; selection uses a separate outer ring. */
+.issue-node:is(.work-status-started, .work-status-review):not(.region) {
+  box-shadow:
+    inset 8px 0 var(--work-stripe, #0284c7),
+    0 2px 4px #24385306;
+}
+.issue-node:is(.work-status-started, .work-status-review) .issue-status-detail {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.node-meta > span {
+  white-space: nowrap;
+}
+
+.pr-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pr-status.open {
+  color: #1a7f37;
+  background: #dafbe1;
+}
+.pr-status.closed {
+  color: #cf222e;
+  background: #ffebe9;
+}
+.pr-status.merged {
+  color: #8250df;
+  background: #fbefff;
+}
+.pr-status.draft,
+.pr-status.unknown {
+  color: #59636e;
+  background: #eff2f5;
+}
+.node-bottom .pr-more {
+  margin-left: 0;
+}
+
+.dependency-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: 6px;
+  font-size: 10px;
+  color: #526682;
+}
+.dependency-summary span {
+  background: #edf2f8;
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
+.dependency-summary .pending-prerequisite {
+  background: #fff4e5;
+  color: #9a4d0b;
+}
+.dependency-summary .unknown-prerequisite {
+  background: #fff4e5;
+  color: #9a4d0b;
+  border: 1px dashed #c27012;
+}
+
+.layout-sync-status {
+  font-size: 12px;
+  color: #667085;
+  padding: 2px 12px;
+}

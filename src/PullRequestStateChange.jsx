@@ -1,4 +1,4 @@
-import { repoFetch, repoMutation } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import { useEffect, useRef, useState } from "react";
 import { closeBlockReason } from "../lib/pr-close.mjs";
 import { draftBlockReason } from "../lib/pr-draft.mjs";
@@ -14,6 +14,7 @@ export default function PullRequestStateChange({
   onBusyChange,
   onRefresh,
 }) {
+  const { repoFetch, repoMutation } = useRepositoryApi();
   const closing = action === "close";
   const blockReason = closing ? closeBlockReason : draftBlockReason;
   const dialog = useRef(null),

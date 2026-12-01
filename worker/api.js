@@ -176,7 +176,7 @@ export function createApi({
         result.snapshot = snapshot;
         if (snapshot) await store.publish(lease, snapshot);
       } catch {
-        console.error("task-map write snapshot save failed");
+        console.error("gh-atlas write snapshot save failed");
         if (!result.error)
           addWarning(
             result,
@@ -188,7 +188,7 @@ export function createApi({
       try {
         await store.finish(lease, null, null);
       } catch {
-        console.error("task-map write lease release failed");
+        console.error("gh-atlas write lease release failed");
         if (result && !(result instanceof Response) && !result.error)
           addWarning(
             result,
@@ -354,7 +354,7 @@ export function createApi({
             if (error instanceof DependencyError)
               return json({ error: error.message }, 409);
             console.error(
-              "task-map dependency save",
+              "gh-atlas dependency save",
               error instanceof GitHubError ? error.code : "unexpected",
               error instanceof GitHubError ? error.status || 0 : 0,
             );
@@ -425,7 +425,7 @@ export function createApi({
                     : "upstream",
                 );
               } catch {
-                console.error("task-map refresh lease release failed");
+                console.error("gh-atlas refresh lease release failed");
               }
             }
           })(),

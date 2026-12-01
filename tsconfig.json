@@ -7,5 +7,9 @@
     "strict": true,
     "noEmit": true
   },
-  "include": ["src/useSnapshotSync.js"]
+  "include": [
+    "src/useSnapshotSync.js",
+    "src/RepositoryApi.js",
+    "src/atlas-api.js"
+  ]
 }

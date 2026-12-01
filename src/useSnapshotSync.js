@@ -1,6 +1,6 @@
 // @ts-check
 import { useState, useEffect, useRef } from "react";
-import { repoFetch } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import {
   readRepositoryCache,
   writeRepositoryCache,
@@ -20,6 +20,7 @@ export function useSnapshotSync(
   dependencyPending,
   setNotice,
 ) {
+  const { repoFetch } = useRepositoryApi();
   const [state, setState] = useState(
     () =>
       /** @type {SnapshotState} */ ({
@@ -46,13 +47,10 @@ export function useSnapshotSync(
   }
   useEffect(() => {
     let alive = true;
-    let waitForRefresh = false;
     async function poll({ resume = false } = {}) {
       try {
         const revision = snapshotRevision.current;
-        const r = await repoFetch(
-          waitForRefresh ? "/api/snapshot?wait=1" : "/api/snapshot",
-        );
+        const r = await repoFetch("/api/snapshot");
         if (!r.ok) throw Error();
         /** @type {SnapshotState} */
         const s = await r.json();
@@ -92,8 +90,7 @@ export function useSnapshotSync(
           );
           return 500;
         }
-        waitForRefresh = s.waitForRefresh === true;
-        return waitForRefresh ? 1 : s.pollAfterMs || 1500;
+        return s.pollAfterMs || 1500;
       } catch {
         if (alive)
           setNotice(
@@ -120,7 +117,7 @@ export function useSnapshotSync(
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [repo, dependencyDrag, dependencyPending, setNotice]);
+  }, [repoFetch, repo, dependencyDrag, dependencyPending, setNotice]);
   async function refresh() {
     if (
       refreshPending.current ||

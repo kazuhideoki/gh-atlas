@@ -1,0 +1,296 @@
+/* 編集用の接続点は既存の線の描画用ポートから分ける。 */
+.issue-node > .react-flow__handle.dependency-port {
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  background: #2864d7;
+  pointer-events: none;
+}
+/* 後続側はカードへ向かう矢印で、前提側の丸と区別する。 */
+.issue-node > .react-flow__handle.dependency-port.react-flow__handle-left {
+  border: 0;
+  background: transparent;
+}
+.issue-node
+  > .react-flow__handle.dependency-port.react-flow__handle-left::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  background: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M3 2 L15 9 L3 16 Z' fill='%232864d7' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+.issue-node > .react-flow__handle.dependency-port.editable {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.issue-node:hover > .react-flow__handle.dependency-port.editable,
+.issue-node.selected > .react-flow__handle.dependency-port.editable {
+  opacity: 1;
+}
+.issue-node > .react-flow__handle.dependency-port.connectionindicator:hover {
+  box-shadow: 0 0 0 4px #2864d744;
+}
+
+.refresh-spinner {
+  display: inline-flex;
+  animation: refresh-spin 1s linear infinite;
+}
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh-spinner {
+    animation: none;
+  }
+}
+
+.dependency-status {
+  position: absolute;
+  top: 14px;
+  left: 24px;
+  right: 24px;
+  grid-column: 1 / 2;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid #8cb4ef;
+  border-radius: 8px;
+  background: #edf5ff;
+  box-shadow: 0 3px 12px #26364d15;
+  overflow-wrap: anywhere;
+}
+.dependency-status span {
+  flex: 1;
+  min-width: 160px;
+}
+.dependency-status.error {
+  background: #fff8e1;
+  border-color: #d5a74b;
+}
+.dependency-status.dragging {
+  pointer-events: none;
+}
+
+.dependency-direction {
+  max-width: calc(100% - 96px);
+  margin-bottom: 28px;
+  padding: 7px 10px;
+  border: 1px solid #d9e2ef;
+  border-radius: 8px;
+  background: #fffffff2;
+  color: #405574;
+  font-size: 12px;
+}
+.dependency-direction strong,
+.dependency-direction span {
+  display: block;
+}
+.dependency-direction strong {
+  color: #1d4fa8;
+}
+.dependency-direction span {
+  margin-top: 3px;
+}
+.dependency-port.editable:hover::after {
+  content: attr(data-direction);
+  position: absolute;
+  bottom: 20px;
+  padding: 4px 7px;
+  background: white;
+  border: 1px solid #aac3ed;
+  border-radius: 5px;
+  color: #1d4fa8;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dependency-port.react-flow__handle-right::after {
+  right: 0;
+}
+.dependency-port.react-flow__handle-left::after {
+  left: 0;
+}
+.dependency-port.connectionindicator.valid {
+  opacity: 1;
+  box-shadow: 0 0 0 5px #2864d744;
+}
+
+.dependency-reason {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dependency-reason p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.dependency-reason form,
+.dependency-reason label {
+  display: grid;
+  gap: 8px;
+}
+.dependency-reason textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 8rem;
+  border: 1px solid #c8d2e0;
+  border-radius: 7px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.6;
+  padding: 8px 10px;
+}
+.dependency-reason small {
+  color: #526682;
+}
+
+.issue-close-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  resize: vertical;
+}
+.issue-title-dialog form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.issue-title-dialog form button {
+  justify-self: start;
+}
+
+/* タッチ操作ではキーボード表示を省き、操作名に幅を使う。 */
+@media (pointer: coarse) {
+  .inspector-actions kbd,
+  .issue-status-picker kbd,
+  .issue-link-shortcut {
+    display: none;
+  }
+}
+
+.action-warning {
+  position: absolute;
+  grid-column: 1 / 2;
+  top: 16px;
+  left: 24px;
+  right: 24px;
+  z-index: 12;
+  width: fit-content;
+  max-width: calc(100% - 48px);
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #e4c57a;
+  border-radius: 10px;
+  background: #fff6df;
+  color: #855500;
+  box-shadow: 0 4px 18px #26364d22;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.action-warning button {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  color: inherit;
+}
+@media (max-width: 760px) {
+  .action-warning {
+    position: fixed;
+    top: calc(
+      var(--mobile-header-control) + 2 * var(--mobile-header-padding) + 8px
+    );
+    left: 10px;
+    right: 10px;
+    max-width: calc(100% - 20px);
+    z-index: 60;
+  }
+}
+
+/* Portalで画面全体へ重ね、詳細パネル・展開シートにも隠れない。 */
+.snackbar {
+  position: fixed;
+  z-index: 70;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  background: #23344a;
+  color: white;
+  box-shadow: 0 4px 18px #26364d33;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.snackbar button {
+  flex-shrink: 0;
+  background: transparent;
+  color: white;
+  border-color: #ffffff66;
+  padding: 6px 8px;
+}
+.snackbar button:hover {
+  background: #ffffff22;
+}
+@media (max-width: 760px) {
+  .snackbar {
+    /* Sitesの編集ツールバーにも閉じる操作を隠されない位置に置く。 */
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+}
+.copy-error {
+  color: #9d362a;
+  overflow-wrap: anywhere;
+}
+
+.issue-status-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.issue-status-picker select {
+  min-width: 0;
+  min-height: 36px;
+  font: inherit;
+}
+@media (pointer: coarse) {
+  .issue-status-picker select {
+    min-height: 44px;
+  }
+}
+
+.pr-draft-dialog form p,
+.pr-draft-dialog form h3 {
+  margin: 0;
+}
+.pr-workspace .primary kbd {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(0, 0, 0, 0.12);
+}
+.pr-origin-detail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+.pr-origin-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

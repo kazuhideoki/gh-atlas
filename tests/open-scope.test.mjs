@@ -53,11 +53,11 @@ test("fetches Open and direct Closed children, paginates children and only reads
   );
 });
 
-test("automatic refresh removes closed roots and their closed children and reuses unchanged Open dependencies", async () => {
+test("automatic refresh removes closed roots and their closed children and reads embedded Open dependencies", async () => {
   const previous = await collectScope(
     source([issue(1, "OPEN", [issue(2, "CLOSED")]), issue(3)]),
   );
-  const s = source([issue(3)]);
+  const s = source([{ ...issue(3), blockedBy: page([]) }]);
   const result = await collectScope(s, { previous });
   assert.deepEqual(
     result.issues.map((i) => i.number),

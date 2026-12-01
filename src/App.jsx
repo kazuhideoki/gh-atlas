@@ -1,545 +1,62 @@
-import { repoFetch } from "./atlas-api.js";
-import { openGitHub } from "./open-github.js";
-import IssueClose from "./IssueClose.jsx";
-import IssueTitle from "./IssueTitle.jsx";
-import { leadingIssueEmoji } from "../lib/issue-title.mjs";
+import { RepositoryApi } from "./RepositoryApi.js";
+import { createRepositoryApi } from "./atlas-api.js";
+import {
+  useState,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+} from "react";
 import { useSnackbar } from "./Snackbar.jsx";
-import DependencyReason from "./DependencyReason.jsx";
-import { dependencyTooltip } from "../lib/dependency-notes.mjs";
-import { validateDependency } from "../lib/dependency-edit.mjs";
-import { useLayoutSync } from "./useLayoutSync.js";
+import {
+  useReactFlow,
+  MarkerType,
+  Background,
+  Controls,
+  MiniMap,
+  ReactFlowProvider,
+} from "@xyflow/react";
 import { useSnapshotSync } from "./useSnapshotSync.js";
-import ViewSwitch from "./ViewSwitch.jsx";
-import MapToolbar from "./MapToolbar.jsx";
-import { navigateHeaderMenu, toggleHeaderMenu } from "./header-menu.js";
-import IssueStatusPicker from "./IssueStatusPicker.jsx";
-import DetailToggle from "./DetailToggle.jsx";
-import PullRequests from "./PullRequests.jsx";
+import { useLayoutSync } from "./useLayoutSync.js";
+import { filterLabels } from "../lib/issue-status.mjs";
+import { project } from "../lib/graph.mjs";
+import {
+  dependencyView,
+  prerequisiteState,
+  splitDependencies,
+} from "../lib/dependency-view.mjs";
+import {
+  dependencyRoutes,
+  dependencyBounds,
+} from "../lib/dependency-routing.mjs";
 import {
   dependencyArrow,
   DependencyConnection,
   DependencyGuide,
 } from "./DependencyConnection.jsx";
-import {
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useEffectEvent,
-  useMemo,
-  useCallback,
-  useRef,
-} from "react";
-import {
-  ReactFlowProvider,
-  BaseEdge,
-  Background,
-  Controls,
-  MiniMap,
-  Handle,
-  Position,
-  MarkerType,
-  useReactFlow,
-} from "@xyflow/react";
-import MapFlow from "./MapFlow.jsx";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  LinkExternalIcon,
-  IssueOpenedIcon,
-  IssueClosedIcon,
-  SkipIcon,
-  GitPullRequestIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestDraftIcon,
-  GitMergeIcon,
-  QuestionIcon,
-  CopyIcon,
-  RepoIcon,
-  XIcon,
-} from "@primer/octicons-react";
-import "@xyflow/react/dist/style.css";
-import {
-  issueFilter,
-  filterLabels,
-  statusBasis,
-} from "../lib/issue-status.mjs";
-import { project } from "../lib/graph.mjs";
-import {
-  dependencyView,
-  prerequisiteState,
-  prerequisiteText,
-  splitDependencies,
-} from "../lib/dependency-view.mjs";
-import {
-  dependencyRoutes,
-  dependencyPath,
-  dependencyBounds,
-} from "../lib/dependency-routing.mjs";
-import { direction, navigate } from "../lib/keyboard.mjs";
+import { dependencyTooltip } from "../lib/dependency-notes.mjs";
+import ViewSwitch from "./ViewSwitch.jsx";
+import MapToolbar from "./MapToolbar.jsx";
+import PullRequests from "./PullRequests.jsx";
 import { KeyboardDialog } from "./Keyboard.jsx";
+import MapFlow from "./MapFlow.jsx";
+import { nodeTypes, edgeTypes } from "./MapRenderers.jsx";
+import { openGitHub } from "./open-github.js";
+import { RepoIcon } from "@primer/octicons-react";
+import { IssueInspector } from "./IssueInspector.jsx";
+import { useDependencyDrag } from "./useDependencyDrag.js";
+import { useMapKeyboard } from "./useMapKeyboard.js";
+
+import "@xyflow/react/dist/style.css";
+
 const defaults = {
   collapsed: {},
   positions: {},
   status: "open",
   showClosedStandalone: false,
 };
-function Link({ item, children, shortcuts }) {
-  return item.url?.startsWith("https://github.com/") ? (
-    <a
-      draggable={false}
-      href={item.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={item.title}
-      aria-keyshortcuts={shortcuts}
-    >
-      {children || `#${item.number} ${item.title}`}
-    </a>
-  ) : (
-    <span>{children || item.title}</span>
-  );
-}
-const prStates = {
-  open: { label: "Open", Icon: GitPullRequestIcon },
-  closed: { label: "Closed", Icon: GitPullRequestClosedIcon },
-  merged: { label: "Merged", Icon: GitMergeIcon },
-  draft: { label: "Draft", Icon: GitPullRequestDraftIcon },
-};
-function PRStatus({ pr, number = false }) {
-  const { label, Icon } = prStates[pr.status] || {
-    label: "状態不明",
-    Icon: QuestionIcon,
-  };
-  return (
-    <span
-      className={`pr-status ${prStates[pr.status] ? pr.status : "unknown"}`}
-    >
-      <Icon size={14} />
-      {number && <span>PR #{pr.number}</span>}
-      <span>{label}</span>
-    </span>
-  );
-}
-function IssueStateIcon({ issue }) {
-  const Icon =
-    issue.state === "open"
-      ? IssueOpenedIcon
-      : issue.state === "closed"
-        ? issue.status === "completed"
-          ? IssueClosedIcon
-          : issue.status === "duplicate"
-            ? CopyIcon
-            : issue.status === "not_planned"
-              ? SkipIcon
-              : QuestionIcon
-        : QuestionIcon;
-  return (
-    <Icon
-      size={16}
-      className={`issue-state-icon ${issue.state} ${issue.status}`}
-    />
-  );
-}
-function IssueStatus({ issue, showDetail = true }) {
-  const open = issue.state === "open";
-  const closed = issue.state === "closed";
-  const filter = issueFilter(issue);
-  const detail =
-    filter === "backlog"
-      ? null
-      : issue.githubStatus?.category === "started" && issue.status === "started"
-        ? issue.githubStatus.name
-        : filterLabels[filter];
-  return (
-    <>
-      <span className={`issue-state ${issue.state} ${issue.status}`}>
-        <IssueStateIcon issue={issue} />
-        {open ? "Open" : closed ? "Closed" : "状態不明"}
-      </span>
-      {showDetail && detail && (
-        <span className={`issue-status-detail ${filter}`}>{detail}</span>
-      )}
-    </>
-  );
-}
-function IssueStatusNote({ issue }) {
-  if (issue.state === "closed" && issue.status === "unknown") {
-    return (
-      <span className="issue-status-note">
-        {issue.githubStatus && issue.githubStatus.category !== issue.stateReason
-          ? statusBasis(issue)
-          : "終了理由を取得できません"}
-      </span>
-    );
-  }
-  if (
-    issue.state === "open" &&
-    issue.githubStatus &&
-    issue.status === "unknown"
-  ) {
-    return <span className="issue-status-note">{statusBasis(issue)}</span>;
-  }
-  return null;
-}
-function DependencyList({
-  pairs,
-  issues,
-  contextId,
-  onJump,
-  onRemove,
-  onSaveReason,
-  busy,
-}) {
-  return pairs.map((pair) => {
-    const dependent = issues.get(pair.source),
-      prerequisite = issues.get(pair.target);
-    if (!dependent || !prerequisite) return null;
-    const state = prerequisiteState(pair, issues);
-    return (
-      <div
-        className="relation dependency-relation"
-        key={`${pair.source}->${pair.target}`}
-      >
-        <div className="dependency-description">
-          <div className="relation-sentence">
-            <Link item={dependent}>#{dependent.number}</Link>
-            <span>の完了には、</span>
-            <Link item={prerequisite}>#{prerequisite.number}</Link>
-            <span>の成果が必要</span>
-          </div>
-          {pair.target !== contextId && (
-            <div className="relation-task">
-              <span>前提：</span>
-              <Link item={prerequisite}>{prerequisite.title}</Link>
-            </div>
-          )}
-          {pair.source !== contextId && (
-            <div className="relation-task">
-              <span>後続：</span>
-              <Link item={dependent}>{dependent.title}</Link>
-            </div>
-          )}
-        </div>
-        <DependencyReason
-          pair={pair}
-          issues={issues}
-          onSave={onSaveReason}
-          busy={busy}
-        />
-        {onJump && (
-          <span className="relation-jumps">
-            <button onClick={() => onJump(pair.target)}>前提へ移動</button>
-            <button onClick={() => onJump(pair.source)}>後続へ移動</button>
-          </span>
-        )}
-        {onRemove && !dependent.boundary && !prerequisite.boundary && (
-          <button disabled={busy} onClick={() => onRemove(pair)}>
-            依存を解除
-          </button>
-        )}
-        <span className={`prerequisite-status ${state}`}>
-          {prerequisiteText[state]}
-        </span>
-      </div>
-    );
-  });
-}
-function DependencySection({
-  title,
-  pairs,
-  issues,
-  empty,
-  contextId,
-  onJump,
-  onSaveReason,
-  busy,
-}) {
-  return (
-    <section className="dependency-section">
-      <h3>
-        {title} <span>{pairs.length}件</span>
-      </h3>
-      {pairs.length ? (
-        <DependencyList
-          pairs={pairs}
-          onSaveReason={onSaveReason}
-          busy={busy}
-          issues={issues}
-          contextId={contextId}
-          onJump={onJump}
-        />
-      ) : (
-        <p className="muted">{empty}</p>
-      )}
-    </section>
-  );
-}
-function CandidateBadge({ count }) {
-  return (
-    <span
-      className="candidate-badge"
-      title="未着手の Open Issue・未解消の依存なし・関係取得済み・対応するOpen／Draft PRなし。完了条件や先行できる範囲はIssue本文で確認できます。"
-    >
-      {count === undefined ? "着手候補" : `着手候補 ${count}件`}
-    </span>
-  );
-}
-function IssueNode({ id, data, selected }) {
-  const {
-    issue: i,
-    kids,
-    expanded,
-    prs,
-    boundary,
-    internal,
-    candidate,
-    candidateCount,
-    activeDescendantCount,
-    prerequisite,
-    dependencySummary,
-    onToggle,
-    onSelect,
-  } = data;
-  const primaryPR =
-    prs.find((pr) => ["open", "draft"].includes(pr.status)) || prs[0];
-  const emoji = leadingIssueEmoji(i.title);
-  return (
-    <div
-      data-issue-id={id}
-      className={`issue-node ${i.state === "open" ? `work-status-${issueFilter(i)}` : ""} ${i.state === "closed" ? "is-closed" : ""} ${data.relationMuted ? "relation-muted" : ""} ${expanded ? "region" : ""} ${candidate ? "is-candidate" : ""} ${selected ? "selected" : ""} ${boundary ? "boundary" : ""} ${prerequisite ? `is-prerequisite prerequisite-${prerequisite.state}` : ""}`}
-    >
-      {emoji && (
-        <span className="issue-emoji-watermark" aria-hidden="true">
-          {emoji}
-        </span>
-      )}
-      {prerequisite && (
-        <span className={`prerequisite-card-label ${prerequisite.state}`}>
-          {prerequisite.aggregated ? "子Issueの" : ""}
-          {prerequisiteText[prerequisite.state]}
-        </span>
-      )}
-      <Handle
-        id="target-left"
-        type="target"
-        position={Position.Left}
-        isConnectable={false}
-      />
-      <Handle
-        id="target-right"
-        type="target"
-        position={Position.Right}
-        isConnectable={false}
-      />
-      <Handle
-        id="source-left"
-        type="source"
-        position={Position.Left}
-        isConnectable={false}
-      />
-      <Handle
-        id="source-right"
-        type="source"
-        position={Position.Right}
-        isConnectable={false}
-      />
-      <Handle
-        id="target-top"
-        type="target"
-        position={Position.Top}
-        isConnectable={false}
-      />
-      <Handle
-        id="target-bottom"
-        type="target"
-        position={Position.Bottom}
-        isConnectable={false}
-      />
-      <Handle
-        id="source-top"
-        type="source"
-        position={Position.Top}
-        isConnectable={false}
-      />
-      <Handle
-        id="source-bottom"
-        type="source"
-        position={Position.Bottom}
-        isConnectable={false}
-      />
-      <Handle
-        id="dependency-in"
-        type="target"
-        position={Position.Left}
-        className={`dependency-port ${data.canEditDependencies ? "editable" : ""}`}
-        style={{ top: 40 }}
-        isConnectable={data.canEditDependencies}
-        data-direction="後続（前提を受け取る）"
-        title={`後続 #${i.number}：このIssueが待つ前提へドラッグ`}
-      />
-      <Handle
-        id="dependency-out"
-        type="source"
-        position={Position.Right}
-        className={`dependency-port ${data.canEditDependencies ? "editable" : ""}`}
-        style={{ top: 40 }}
-        isConnectable={data.canEditDependencies}
-        data-direction="前提 → 後続へドラッグ"
-        title={`前提 #${i.number}：この成果を待つ後続へドラッグ`}
-      />
-      <div className="node-top">
-        {kids > 0 ? (
-          <button
-            className="icon"
-            onClick={() => onToggle(id, !expanded)}
-            aria-label={`${i.title}を${expanded ? "折り畳む" : "展開"}`}
-            aria-expanded={!!expanded}
-          >
-            {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          </button>
-        ) : null}
-        <IssueStateIcon issue={i} />
-        <span className="node-title" title={i.title}>
-          #{i.number} {i.title}
-        </span>
-      </div>
-      <div className="node-meta">
-        {candidate && <CandidateBadge />}
-        <IssueStatus issue={i} />
-        {boundary && <span>範囲外</span>}
-        {kids > 0 && <span>子 {kids}件</span>}
-      </div>
-      {dependencySummary && (
-        <div className="dependency-summary">
-          {dependencySummary.aggregated && <span>子Issueの関係</span>}
-          {dependencySummary.pending > 0 && (
-            <span className="pending-prerequisite">
-              前提待ち {dependencySummary.pending}件
-            </span>
-          )}
-          {dependencySummary.unknown > 0 && (
-            <span className="unknown-prerequisite">
-              前提要確認 {dependencySummary.unknown}件
-            </span>
-          )}
-          {dependencySummary.downstream > 0 && (
-            <span>後続 {dependencySummary.downstream}件</span>
-          )}
-        </div>
-      )}
-      <div className="node-bottom">
-        {activeDescendantCount > 0 && (
-          <span
-            className="descendant-progress-badge"
-            title="取得済みの子孫Issueのうち、Openで着手済みの件数です。検索・折り畳みで隠れたIssueも含みます。親自身の作業状態とは別です。"
-          >
-            子Issueが着手済み {activeDescendantCount}件
-          </span>
-        )}
-        {candidateCount > 0 && <CandidateBadge count={candidateCount} />}
-        {primaryPR && (
-          <>
-            <Link item={primaryPR}>
-              <PRStatus pr={primaryPR} number />
-            </Link>
-            {prs.length > 1 && (
-              <button
-                className="text-button pr-more"
-                title={prs
-                  .filter((pr) => pr !== primaryPR)
-                  .map(
-                    (pr) =>
-                      `PR #${pr.number} ${prStates[pr.status]?.label || "状態不明"}`,
-                  )
-                  .join("\n")}
-                aria-label={`#${i.number}の残り${prs.length - 1}件のPRと状態を表示`}
-                onClick={() => onSelect({ type: "issue", id })}
-              >
-                +{prs.length - 1}
-              </button>
-            )}
-          </>
-        )}
-        {(!i.dependenciesKnown || !i.parentKnown) && (
-          <span className="unknown-note">
-            <QuestionIcon size={12} /> 関係取得不明
-          </span>
-        )}
-        {internal.length > 0 && (
-          <span>子Issue間の前提 {internal.length}件</span>
-        )}
-        <button
-          className="text-button"
-          aria-label={`#${i.number}の詳細`}
-          onClick={() => onSelect({ type: "issue", id })}
-        >
-          詳細
-        </button>
-      </div>
-    </div>
-  );
-}
-function CollectionNode({ id, data }) {
-  return (
-    <div className="collection-node">
-      <div>
-        <button
-          className="icon"
-          aria-expanded={data.expanded}
-          aria-label={`${data.title}を${data.expanded ? "折り畳む" : "展開"}`}
-          onClick={() => data.onToggle(id, !data.expanded)}
-        >
-          {data.expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        </button>
-        <strong>{data.title}</strong>
-        <span>{data.count}件</span>
-      </div>
-      <div
-        className="collection-summary"
-        title="表示上の区分・親Issueではありません"
-      >
-        {data.candidateCount > 0 ? (
-          <CandidateBadge count={data.candidateCount} />
-        ) : (
-          <small>表示上の区分・親Issueではありません</small>
-        )}
-      </div>
-    </div>
-  );
-}
-function RoutedEdge(props) {
-  const { path, sx, sy, labelX, labelY } = dependencyPath(props);
-  return (
-    <g>
-      <title>{props.data.reasonTooltip}</title>
-      <path
-        d={path}
-        fill="none"
-        stroke="#fbfcfe"
-        strokeWidth={Math.min(6, (props.data.exitSpacing ?? Infinity) * 0.8)}
-        strokeOpacity={props.style.opacity}
-        pointerEvents="none"
-      />
-      <BaseEdge
-        {...props}
-        path={path}
-        labelX={labelX}
-        labelY={labelY}
-        interactionWidth={18}
-      />
-      <circle
-        cx={sx}
-        cy={sy}
-        r={2}
-        fill={props.style.stroke}
-        opacity={props.style.opacity}
-        pointerEvents="none"
-      />
-    </g>
-  );
-}
-const edgeTypes = { routed: RoutedEdge };
-const nodeTypes = { issue: IssueNode, collection: CollectionNode };
+
 function MapApp({ repo, repoSelect, repoManage }) {
   const [mode, setMode] = useState(() =>
     new URLSearchParams(location.search).get("view") === "prs"
@@ -955,114 +472,25 @@ function MapApp({ repo, repoSelect, repoManage }) {
   const relatedPRs = issue
     ? snapshot.prs.filter((p) => p.closes?.includes(issue.id))
     : [];
-  async function changeDependency(input) {
-    if (dependencyPending.current) return;
-    if (issueActionsDisabled) {
-      setDependencyStatus({
-        kind: "error",
-        input,
-        message:
-          "別の保存処理中です。完了後に再試行してください。まだ依存関係は保存していません。",
-      });
-      return;
-    }
-    try {
-      validateDependency(snapshot, input, { deferGraphCheck: true });
-    } catch (e) {
-      setDependencyStatus({ kind: "error", message: e.message });
-      return;
-    }
-    const dependent = graph.issues.get(input.source),
-      prerequisite = graph.issues.get(input.target);
-    const pair = `#${prerequisite.number} → #${dependent.number}`;
-    dependencyPending.current = true;
-    setDependencyBusy(true);
-    setDependencyStatus({
-      kind: "saving",
-      message: `${pair}：前提を確認して${snapshot.demo ? "デモ" : "GitHub"}に${input.action === "note" ? "依存理由を保存" : input.action === "add" ? "保存" : "解除を反映"}しています…`,
-    });
-    try {
-      const response = await repoFetch("/api/dependencies", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Task-Map": "dependency",
-        },
-        body: JSON.stringify(input),
-        signal: AbortSignal.timeout(30000),
-      });
-      const result = await response.json();
-      if (result.snapshot) applyActionSnapshot(result.snapshot);
-      if (!response.ok)
-        throw Error(result.error || "依存関係を保存できませんでした。");
-      setDependencyStatus(
-        result.warning ? { kind: "error", message: result.warning } : null,
-      );
-      if (!result.warning)
-        showSuccess(
-          `${pair}：${snapshot.demo ? "デモに" : "GitHubに"}${input.action === "note" ? "依存理由を保存" : input.action === "add" ? "保存" : "解除を反映"}しました。`,
-        );
-      return true;
-    } catch (e) {
-      setDependencyStatus({
-        kind: "error",
-        input,
-        message: e.message || "保存を確認できませんでした。更新してください。",
-      });
-      return false;
-    } finally {
-      dependencyPending.current = false;
-      setDependencyBusy(false);
-    }
-  }
-  function connectDependency(connection) {
-    dependencyConnected.current = true;
-    void changeDependency({
-      action: "add",
-      source: connection.target,
-      target: connection.source,
-    });
-  }
-  function startDependencyDrag(_, start) {
-    dependencyDrag.current = start;
-    dependencyConnected.current = false;
-    const issue = graph.issues.get(start.nodeId);
-    setDependencyStatus({
-      kind: "dragging",
-      message: `#${issue?.number} ${start.handleType === "source" ? "を前提にする後続" : "の前提となる課題"}のカードにドロップしてください。`,
-    });
-  }
-  function endDependencyDrag(event) {
-    const start = dependencyDrag.current;
-    dependencyDrag.current = null;
-    if (!start || dependencyConnected.current) return;
-    const point = event.changedTouches?.[0] || event;
-    const element = document.elementFromPoint(point.clientX, point.clientY);
-    const targetId = element?.closest("[data-issue-id]")?.dataset.issueId;
-    if (targetId) {
-      connectDependency(
-        start.handleType === "source"
-          ? { source: start.nodeId, target: targetId }
-          : { source: targetId, target: start.nodeId },
-      );
-    } else {
-      setDependencyStatus({
-        kind: "error",
-        message:
-          "接続先のカードが選ばれなかったため保存していません。青い点から相手のカードへドラッグしてください。",
-      });
-    }
-  }
-  function removeDependency(pair) {
-    const dependent = graph.issues.get(pair.source),
-      prerequisite = graph.issues.get(pair.target);
-    if (
-      window.confirm(
-        `#${dependent.number} の前提から #${prerequisite.number} を解除しますか？`,
-      )
-    )
-      void changeDependency({ ...pair, action: "remove" });
-  }
+  const {
+    changeDependency,
+    connectDependency,
+    startDependencyDrag,
+    endDependencyDrag,
+    removeDependency,
+  } = useDependencyDrag({
+    dependencyPending,
+    issueActionsDisabled,
+    setDependencyStatus,
+    snapshot,
+    graph,
+    setDependencyBusy,
+    applyActionSnapshot,
+    showSuccess,
+    dependencyConnected,
+    dependencyDrag,
+  });
+
   function focusMap() {
     canvasRef.current?.focus({ preventScroll: true });
   }
@@ -1191,144 +619,29 @@ function MapApp({ repo, repoSelect, repoManage }) {
     setKeyboardDialog(false);
     requestAnimationFrame(focusMap);
   }
-  const keyboard = useEffectEvent((event) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.keyCode === 229 ||
-      event.nativeEvent?.isComposing ||
-      keyboardDialog ||
-      event.target.closest("dialog")
-    )
-      return;
-    const openMenu = document.querySelector(".header-menu-panel:popover-open");
-    if (
-      event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      event.key.toLowerCase() === "k"
-    ) {
-      const panelId = mode === "prs" ? "pr-status-panel" : "map-status-panel";
-      const trigger = document.querySelector(
-        `button[popovertarget="${panelId}"]`,
-      );
-      const repo = trigger
-        ?.closest("header")
-        ?.querySelector(".repo-select:enabled");
-      const control = event.shiftKey ? repo : trigger;
-      if (!control) return;
-      event.preventDefault();
-      if (event.repeat) return;
-      toggleHeaderMenu(control);
-      return;
-    }
-    if (openMenu) {
-      navigateHeaderMenu(event, openMenu);
-      return;
-    }
-    const editing = event.target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable='false'])",
-    );
-    if (editing) return;
-    if (
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      event.key.toLowerCase() === "v" &&
-      !event.repeat &&
-      !document.querySelector("dialog[open]")
-    ) {
-      event.preventDefault();
-      changeMode(mode === "issues" ? "prs" : "issues");
-      return;
-    }
-    if (mode === "prs") return;
-    if (
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      !event.shiftKey &&
-      !event.repeat
-    ) {
-      const key = event.key.toLowerCase();
-      if (key === "o" && issue?.url?.startsWith("https://github.com/")) {
-        event.preventDefault();
-        openGitHub(issue.url);
-        return;
-      }
-      const trigger = {
-        e: issueTitleRef.current,
-        s: issueStatusRef.current,
-      }[key];
-      if (trigger && !trigger.disabled) {
-        event.preventDefault();
-        if (key === "s") trigger.focus();
-        else trigger.click();
-        return;
-      }
-    }
-    if (event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
-      if (
-        !event.shiftKey &&
-        event.key.toLowerCase() === "c" &&
-        !window.getSelection()?.toString() &&
-        copyPromptRef.current
-      ) {
-        event.preventDefault();
-        copyPromptRef.current.click();
-      } else if (
-        !event.shiftKey &&
-        (event.key === "Backspace" || event.key === "Delete") &&
-        closeIssueRef.current &&
-        !closeIssueRef.current.disabled
-      ) {
-        event.preventDefault();
-        closeIssueRef.current.click();
-      }
-      return;
-    }
-    if (event.metaKey || event.altKey) return;
-    const onMap = event.target === canvasRef.current;
-    const key = direction(event);
-    // 初回表示でまだ操作要素にフォーカスがない場合もカードへ移動する。
-    if (key && nodes.length > 0 && (onMap || event.target === document.body)) {
-      event.preventDefault();
-      event.stopPropagation();
-      const next = navigate(nodes, activeId, key);
-      if (next.toggle) toggle(next.toggle, next.expanded);
-      else selectNode(next.id);
-      return;
-    }
-    if (event.ctrlKey) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setSelection(null);
-      setDetailExpanded(false);
-      focusMap();
-      return;
-    }
-    if (event.key === "/" || event.key === "?") {
-      event.preventDefault();
-      if (event.key === "/") searchRef.current?.open();
-      else setKeyboardDialog(true);
-      return;
-    }
-    if (!onMap) return;
-    if (event.key.toLowerCase() === "f") {
-      event.preventDefault();
-      if (event.shiftKey && activeId)
-        flow.fitView({ nodes: [{ id: activeId }], maxZoom: 1, duration: 200 });
-      else fitScene();
-    } else if (event.key === "Enter" && issue) {
-      event.preventDefault();
-      inspectorRef.current?.focus();
-    }
+  useMapKeyboard({
+    keyboardDialog,
+    mode,
+    changeMode,
+    issue,
+    issueTitleRef,
+    issueStatusRef,
+    copyPromptRef,
+    closeIssueRef,
+    canvasRef,
+    nodes,
+    activeId,
+    toggle,
+    selectNode,
+    setSelection,
+    setDetailExpanded,
+    focusMap,
+    searchRef,
+    setKeyboardDialog,
+    flow,
+    fitScene,
+    inspectorRef,
   });
-  useEffect(() => {
-    // 再読み込み直後は body にフォーカスがあり、app 内にはイベントが届かない。
-    window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
-  }, []);
 
   return (
     <div className={`app${mode === "prs" ? " pr-mode" : ""}`}>
@@ -1578,276 +891,41 @@ function MapApp({ repo, repoSelect, repoManage }) {
               </div>
             )}
           </div>
-          <section
-            className={`inspector ${selection ? "has-selection" : ""} ${detailExpanded ? "expanded" : ""}`}
-            ref={inspectorRef}
-            tabIndex={-1}
-            aria-label="選択した課題・依存の詳細"
-          >
-            <div className="mobile-detail-controls">
-              <DetailToggle
-                expanded={detailExpanded}
-                onChange={setDetailExpanded}
-              />
-              <button
-                type="button"
-                className="mobile-detail-close"
-                aria-label="詳細を閉じる"
-                onClick={clearMapSelection}
-              >
-                <XIcon size={18} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="inspector-heading">
-              <h2>
-                {issue ? (
-                  <Link item={issue} shortcuts="O">
-                    #{issue.number} {issue.title}
-                    {"\u00a0"}
-                    <LinkExternalIcon size={16} />
-                    {issue.url?.startsWith("https://github.com/") && (
-                      <kbd className="issue-link-shortcut" aria-hidden="true">
-                        O
-                      </kbd>
-                    )}
-                  </Link>
-                ) : selection?.type === "edge" ? (
-                  "選択中の依存関係"
-                ) : (
-                  "課題のまとまりをひらく"
-                )}
-              </h2>
-            </div>
-            {!selection ? (
-              <p className="muted">
-                課題を選ぶと、完了に必要な前提と後続を確認できます。線を選ぶと元のIssue同士の関係を表示します。
-                {state.canEditDependencies &&
-                  "依存の追加は、前提カード右端と後続カード左端の丸をどちらからでもドラッグして接続できます。親カードへの接続は親Issue自身が対象です。"}
-              </p>
-            ) : (
-              <>
-                {issue && (
-                  <div className="detail-meta">
-                    <IssueStatus
-                      issue={issue}
-                      showDetail={
-                        issue.state === "closed" && issue.status !== "unknown"
-                      }
-                    />
-                    {issue.state === "open" &&
-                      (!issue.boundary && state.canChangeStatus ? (
-                        <IssueStatusPicker
-                          key={`status:${issue.id}`}
-                          triggerRef={issueStatusRef}
-                          issue={issue}
-                          disabled={issueActionsDisabled}
-                          onBusyChange={setIssueActionSending}
-                          onChanged={(result) => {
-                            applyActionSnapshot(result.snapshot);
-                            reportActionResult(
-                              "status",
-                              result,
-                              "Issue ステータスを変更しました。",
-                            );
-                          }}
-                        />
-                      ) : (
-                        <span
-                          className={`issue-status-detail ${issueFilter(issue)}`}
-                        >
-                          {issue.githubStatus?.name ??
-                            (issue.githubStatusKnown ? "未設定" : "取得不可")}
-                        </span>
-                      ))}
-                    <IssueStatusNote issue={issue} />
-                    {!issue.dependenciesKnown && (
-                      <span className="issue-status-note">依存取得不明</span>
-                    )}
-                  </div>
-                )}
-                {issue && (
-                  <div className="inspector-actions">
-                    {issue.state === "open" && !issue.boundary && (
-                      <button
-                        ref={copyPromptRef}
-                        className="primary"
-                        aria-keyshortcuts="Meta+C"
-                        onClick={async () => {
-                          setCopyError(null);
-                          try {
-                            await navigator.clipboard.writeText(
-                              `gh-atlas: ${issue.repo}#${issue.number} の対応をしたい\n${issue.title}\n${issue.url}\n`,
-                            );
-                            showSuccess("着手文面をコピーしました");
-                          } catch {
-                            setCopyError({
-                              issueId: issue.id,
-                              message: `コピーできませんでした。もう一度コピーするか、Codexの指示の先頭に Issue ${issue.number} を追加してください。`,
-                            });
-                          }
-                        }}
-                      >
-                        <CopyIcon />
-                        着手文面をコピー <kbd>⌘C</kbd>
-                      </button>
-                    )}
+          <IssueInspector
+            changeDependency={changeDependency}
+            removeDependency={removeDependency}
+            selection={selection}
+            detailExpanded={detailExpanded}
+            inspectorRef={inspectorRef}
+            setDetailExpanded={setDetailExpanded}
+            clearMapSelection={clearMapSelection}
+            issue={issue}
+            state={state}
+            issueStatusRef={issueStatusRef}
+            issueActionsDisabled={issueActionsDisabled}
+            setIssueActionSending={setIssueActionSending}
+            applyActionSnapshot={applyActionSnapshot}
+            reportActionResult={reportActionResult}
+            copyPromptRef={copyPromptRef}
+            setCopyError={setCopyError}
+            showSuccess={showSuccess}
+            issueTitleRef={issueTitleRef}
+            focusMap={focusMap}
+            closeIssueRef={closeIssueRef}
+            copyError={copyError}
+            jump={jump}
+            selectedPairs={selectedPairs}
+            graph={graph}
+            relatedPRs={relatedPRs}
+            sections={sections}
+            dependencies={dependencies}
+          />
 
-                    {!issue.boundary && state.canChangeTitle && (
-                      <IssueTitle
-                        key={`title:${issue.id}`}
-                        triggerRef={issueTitleRef}
-                        issue={issue}
-                        disabled={issueActionsDisabled}
-                        onBusyChange={setIssueActionSending}
-                        onDismiss={focusMap}
-                        onRenamed={(result) => {
-                          applyActionSnapshot(result.snapshot);
-                          reportActionResult(
-                            "title",
-                            result,
-                            "Issueのタイトルを変更しました。",
-                          );
-                        }}
-                      />
-                    )}
-                    {issue.state === "open" &&
-                      !issue.boundary &&
-                      state.canClose && (
-                        <IssueClose
-                          key={`close:${issue.id}`}
-                          triggerRef={closeIssueRef}
-                          issue={issue}
-                          disabled={issueActionsDisabled}
-                          onBusyChange={setIssueActionSending}
-                          onClosed={(result) => {
-                            applyActionSnapshot(result.snapshot);
-                            reportActionResult(
-                              "close",
-                              result,
-                              `#${issue.number} を完了としてCloseしました。`,
-                            );
-                          }}
-                        />
-                      )}
-                  </div>
-                )}
-                {issue && copyError?.issueId === issue.id && (
-                  <p className="copy-error" role="alert">
-                    {copyError.message}
-                  </p>
-                )}
-                <div className="relations">
-                  {selection?.type === "edge" && (
-                    <DependencyList
-                      onJump={jump}
-                      onSaveReason={
-                        state.canEditDependencies ? changeDependency : undefined
-                      }
-                      pairs={selectedPairs || []}
-                      onRemove={
-                        state.canEditDependencies ? removeDependency : undefined
-                      }
-                      busy={issueActionsDisabled}
-                      issues={graph.issues}
-                    />
-                  )}
-                  {selection?.type === "edge" && !selectedPairs?.length && (
-                    <p className="muted">
-                      この線は現在の表示にありません。課題または線を選び直してください。
-                    </p>
-                  )}
-                  {relatedPRs.map((p) => (
-                    <div className="relation" key={p.id}>
-                      <Link item={p}>
-                        <GitPullRequestIcon /> PR #{p.number} {p.title}
-                      </Link>
-                      <PRStatus pr={p} />
-                      <small>
-                        {!p.closesKnown
-                          ? "終了対象の取得が不完全"
-                          : "GitHubの終了対象"}
-                      </small>
-                    </div>
-                  ))}
-                  {issue && (
-                    <details className="dependency-footer" key={issue.id}>
-                      <summary>
-                        <span>
-                          前提{" "}
-                          {issue.dependenciesKnown
-                            ? `${sections.prerequisites.length}件`
-                            : "取得不明"}
-                        </span>
-                        <span>後続 {sections.downstream.length}件</span>
-                        {dependencies.scope.size > 1 && (
-                          <span>子Issue間 {sections.internal.length}件</span>
-                        )}
-                        <small>取得した範囲</small>
-                      </summary>
-                      <DependencySection
-                        onSaveReason={
-                          state.canEditDependencies
-                            ? changeDependency
-                            : undefined
-                        }
-                        busy={issueActionsDisabled}
-                        onJump={jump}
-                        title={
-                          dependencies.scope.size > 1
-                            ? "この領域で必要な前提"
-                            : "完了に必要な前提"
-                        }
-                        pairs={sections.prerequisites}
-                        issues={graph.issues}
-                        contextId={issue.id}
-                        empty={
-                          issue.dependenciesKnown
-                            ? "取得した範囲に前提はありません。"
-                            : "前提を確認できていません。"
-                        }
-                      />
-                      <DependencySection
-                        onSaveReason={
-                          state.canEditDependencies
-                            ? changeDependency
-                            : undefined
-                        }
-                        busy={issueActionsDisabled}
-                        onJump={jump}
-                        title="この成果を待つ後続"
-                        pairs={sections.downstream}
-                        issues={graph.issues}
-                        contextId={issue.id}
-                        empty="取得した範囲に後続はありません。"
-                      />
-                      {sections.internal.length > 0 && (
-                        <DependencySection
-                          onSaveReason={
-                            state.canEditDependencies
-                              ? changeDependency
-                              : undefined
-                          }
-                          busy={issueActionsDisabled}
-                          onJump={jump}
-                          title="領域内の子Issue間の前提"
-                          pairs={sections.internal}
-                          issues={graph.issues}
-                          contextId={issue.id}
-                        />
-                      )}
-                    </details>
-                  )}
-                </div>
-              </>
-            )}
-          </section>
           <footer>
             <span>
-              {snapshot?.demo
-                ? "合成データ"
-                : snapshot?.scopeMode === "open-and-closed-children"
-                  ? "取得範囲：Open＋親がOpenのClosed・関連する補助情報／PR"
-                  : "取得範囲：全Issue・PR（Closedを含む）"}{" "}
+              {snapshot?.scopeMode === "open-and-closed-children"
+                ? "取得範囲：Open＋親がOpenのClosed・関連する補助情報／PR"
+                : "取得範囲：全Issue・PR（Closedを含む）"}{" "}
               · 関係取得不明 {snapshot?.problems.length || 0}件
             </span>
             <span>
@@ -1879,9 +957,13 @@ function MapApp({ repo, repoSelect, repoManage }) {
   );
 }
 export function App({ repo, repoSelect, repoManage }) {
+  const [client] = useState(() => createRepositoryApi(repo));
+  useLayoutEffect(() => () => client.dispose(), [client]);
   return (
-    <ReactFlowProvider>
-      <MapApp repo={repo} repoSelect={repoSelect} repoManage={repoManage} />
-    </ReactFlowProvider>
+    <RepositoryApi.Provider value={client}>
+      <ReactFlowProvider>
+        <MapApp repo={repo} repoSelect={repoSelect} repoManage={repoManage} />
+      </ReactFlowProvider>
+    </RepositoryApi.Provider>
   );
 }

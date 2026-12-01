@@ -24,5 +24,4 @@ export interface SnapshotState {
   autoRefreshAfterMs?: number;
   resumeRefreshAfterMs?: number;
   pollAfterMs?: number;
-  waitForRefresh?: boolean;
 }

@@ -1,5 +1,5 @@
 import { openStatusCategories } from "../lib/issue-status.mjs";
-import { repoFetch } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import { useRef, useState } from "react";
 
 export default function IssueStatusPicker({
@@ -9,6 +9,7 @@ export default function IssueStatusPicker({
   onBusyChange,
   onChanged,
 }) {
+  const { repoFetch } = useRepositoryApi();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
