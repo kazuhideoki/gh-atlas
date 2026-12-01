@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -243,7 +244,9 @@ export function Workspace() {
       setBusy(false);
     }
   }
-  async function refresh() {
+  const listRevision = useRef(0);
+  const refresh = useCallback(async () => {
+    const revision = ++listRevision.current;
     const response = await atlasRequest("/api/repos");
     if (
       response.status === 401 &&
@@ -252,8 +255,14 @@ export function Workspace() {
       return;
     const { repos: list, error } = await response.json();
     if (!response.ok) throw Error(error || "接続できませんでした");
-    setRepos(list);
-  }
+    if (revision === listRevision.current) setRepos(list);
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    return subscribeRoute(() => {
+      void refresh().catch((error) => setError(error.message));
+    });
+  }, [session, refresh]);
   useEffect(() => {
     const initialize =
       location.pathname === "/callback"
@@ -266,7 +275,7 @@ export function Workspace() {
     const update = () => setWriting(pendingWrites > 0);
     window.addEventListener("atlas-writing", update);
     return () => window.removeEventListener("atlas-writing", update);
-  }, []);
+  }, [refresh]);
   function logout() {
     return run(async () => {
       await api("/api/auth/logout", "POST");
@@ -363,6 +372,7 @@ export function Workspace() {
                     const writable = e.target.checked;
                     void run(async () => {
                       await api("/api/repos/" + r.repo, "PATCH", { writable });
+                      listRevision.current++;
                       setRepos((list) =>
                         list.map((row) =>
                           row.repo === r.repo ? { ...row, writable } : row,
@@ -381,6 +391,7 @@ export function Workspace() {
                       await api("/api/repos/" + r.repo, "DELETE");
                       clearRepositoryCache(r.repo);
                       clearRepositoryStorage(r.repo);
+                      listRevision.current++;
                       setRepos((list) =>
                         list.filter((row) => row.repo !== r.repo),
                       );
