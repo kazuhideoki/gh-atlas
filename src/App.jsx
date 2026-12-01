@@ -55,6 +55,7 @@ import {
   QuestionIcon,
   CopyIcon,
   RepoIcon,
+  XIcon,
 } from "@primer/octicons-react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -1065,6 +1066,13 @@ function MapApp({ repo, repoSelect, repoManage }) {
   function focusMap() {
     canvasRef.current?.focus({ preventScroll: true });
   }
+  function clearMapSelection() {
+    setDetailExpanded(false);
+    setHoveredRelation(null);
+    setSelection(null);
+    setActiveId(null);
+    focusMap();
+  }
   function selectNode(id, focus = true) {
     if (!id) return;
     setActiveId(id);
@@ -1505,13 +1513,7 @@ function MapApp({ repo, repoSelect, repoManage }) {
                   }
                   selectNode(n.id);
                 }}
-                onPaneClick={() => {
-                  setDetailExpanded(false);
-                  setHoveredRelation(null);
-                  setSelection(null);
-                  setActiveId(null);
-                  focusMap();
-                }}
+                onPaneClick={clearMapSelection}
                 onEdgesChange={(changes) => selectChanged(changes, "edge")}
                 onNodesChange={(changes) => selectChanged(changes, "issue")}
                 onMoveEnd={(_, viewport) => {
@@ -1582,10 +1584,20 @@ function MapApp({ repo, repoSelect, repoManage }) {
             tabIndex={-1}
             aria-label="選択した課題・依存の詳細"
           >
-            <DetailToggle
-              expanded={detailExpanded}
-              onChange={setDetailExpanded}
-            />
+            <div className="mobile-detail-controls">
+              <DetailToggle
+                expanded={detailExpanded}
+                onChange={setDetailExpanded}
+              />
+              <button
+                type="button"
+                className="mobile-detail-close"
+                aria-label="詳細を閉じる"
+                onClick={clearMapSelection}
+              >
+                <XIcon size={18} aria-hidden="true" />
+              </button>
+            </div>
             <div className="inspector-heading">
               <h2>
                 {issue ? (
