@@ -139,7 +139,7 @@ function IssueStateIcon({ issue }) {
     />
   );
 }
-function IssueStatus({ issue }) {
+function IssueStatus({ issue, showDetail = true }) {
   const open = issue.state === "open";
   const closed = issue.state === "closed";
   const filter = issueFilter(issue);
@@ -155,11 +155,30 @@ function IssueStatus({ issue }) {
         <IssueStateIcon issue={issue} />
         {open ? "Open" : closed ? "Closed" : "状態不明"}
       </span>
-      {detail && (
+      {showDetail && detail && (
         <span className={`issue-status-detail ${filter}`}>{detail}</span>
       )}
     </>
   );
+}
+function IssueStatusNote({ issue }) {
+  if (issue.state === "closed" && issue.status === "unknown") {
+    return (
+      <span className="issue-status-note">
+        {issue.githubStatus && issue.githubStatus.category !== issue.stateReason
+          ? statusBasis(issue)
+          : "終了理由を取得できません"}
+      </span>
+    );
+  }
+  if (
+    issue.state === "open" &&
+    issue.githubStatus &&
+    issue.status === "unknown"
+  ) {
+    return <span className="issue-status-note">{statusBasis(issue)}</span>;
+  }
+  return null;
 }
 function DependencyList({
   pairs,
@@ -1595,21 +1614,45 @@ function MapApp({ repo, repoSelect, repoManage }) {
               </p>
             ) : (
               <>
-                <div className="detail-meta">
-                  {issue && (
-                    <>
-                      <IssueStatus issue={issue} />
-                      <span>
-                        GitHub ステータス：
-                        {issue.githubStatus?.name ??
-                          (issue.githubStatusKnown ? "未設定" : "取得不可")}
-                      </span>
-                      <span>判定根拠：{statusBasis(issue)}</span>
-
-                      {!issue.dependenciesKnown && <span>依存取得不明</span>}
-                    </>
-                  )}
-                </div>
+                {issue && (
+                  <div className="detail-meta">
+                    <IssueStatus
+                      issue={issue}
+                      showDetail={
+                        issue.state === "closed" && issue.status !== "unknown"
+                      }
+                    />
+                    {issue.state === "open" &&
+                      (!issue.boundary && state.canChangeStatus ? (
+                        <IssueStatusPicker
+                          key={`status:${issue.id}`}
+                          triggerRef={issueStatusRef}
+                          issue={issue}
+                          disabled={issueActionsDisabled}
+                          onBusyChange={setIssueActionSending}
+                          onChanged={(result) => {
+                            applyActionSnapshot(result.snapshot);
+                            reportActionResult(
+                              "status",
+                              result,
+                              "Issue ステータスを変更しました。",
+                            );
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className={`issue-status-detail ${issueFilter(issue)}`}
+                        >
+                          {issue.githubStatus?.name ??
+                            (issue.githubStatusKnown ? "未設定" : "取得不可")}
+                        </span>
+                      ))}
+                    <IssueStatusNote issue={issue} />
+                    {!issue.dependenciesKnown && (
+                      <span className="issue-status-note">依存取得不明</span>
+                    )}
+                  </div>
+                )}
                 {issue && (
                   <div className="inspector-actions">
                     {issue.state === "open" && !issue.boundary && (
@@ -1655,25 +1698,6 @@ function MapApp({ repo, repoSelect, repoManage }) {
                         }}
                       />
                     )}
-                    {issue.state === "open" &&
-                      !issue.boundary &&
-                      state.canChangeStatus && (
-                        <IssueStatusPicker
-                          key={`status:${issue.id}`}
-                          triggerRef={issueStatusRef}
-                          issue={issue}
-                          disabled={issueActionsDisabled}
-                          onBusyChange={setIssueActionSending}
-                          onChanged={(result) => {
-                            applyActionSnapshot(result.snapshot);
-                            reportActionResult(
-                              "status",
-                              result,
-                              "Issue ステータスを変更しました。",
-                            );
-                          }}
-                        />
-                      )}
                     {issue.state === "open" &&
                       !issue.boundary &&
                       state.canClose && (

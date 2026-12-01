@@ -44,10 +44,10 @@ export default function IssueStatusPicker({
   }
   return (
     <>
-      <label className="issue-status-picker">
-        Issue ステータス <kbd>S</kbd>
+      <div className="issue-status-picker">
         <select
           ref={triggerRef}
+          aria-label="Issue ステータス"
           aria-keyshortcuts="S"
           value={current}
           disabled={disabled || busy}
@@ -62,8 +62,13 @@ export default function IssueStatusPicker({
             <option key={name}>{name}</option>
           ))}
         </select>
-      </label>
-      {error && <p role="alert">{error}</p>}
+        <kbd aria-hidden="true">S</kbd>
+      </div>
+      {error && (
+        <span className="issue-status-note" role="alert">
+          {error}
+        </span>
+      )}
     </>
   );
 }
