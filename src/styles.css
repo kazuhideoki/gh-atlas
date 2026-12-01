@@ -2020,16 +2020,23 @@ main > .warning {
 /* 状態と操作は別の行で示し、依存の説明は状態の補足として扱う。 */
 .detail-meta {
   align-items: center;
-  gap: 8px 16px;
+  gap: 6px 12px;
+}
+.issue-status-note {
+  flex-basis: 100%;
+}
+.issue-status-note[role="alert"] {
+  color: #9d362a;
 }
 
 .inspector-actions {
-  padding: 12px 0;
-  gap: 8px;
+  padding: 6px 0;
+  gap: 8px 6px;
 }
 .inspector-actions > .primary {
   flex: 0 0 100%;
   justify-content: center;
+  min-height: 40px;
 }
 .inspector-actions .primary kbd {
   color: #fff;
@@ -2040,14 +2047,32 @@ main > .warning {
   color: #942018;
   border-color: #dfa8a3;
 }
-.inspector-actions .issue-close-button {
-  min-height: 40px;
-  font-size: 13px;
-  padding: 8px 10px;
+.inspector-actions > button:not(.primary) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 3px;
+  padding: 6px 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
   white-space: nowrap;
 }
-.inspector-actions .issue-close-button {
-  margin-left: 0;
+.inspector-actions > button:not(.primary) svg {
+  width: 14px;
+  height: 14px;
+}
+.inspector-actions > button:not(.primary) kbd {
+  padding-inline: 3px;
+}
+.inspector-actions > button:not(.primary):hover:not(:disabled) {
+  background: #f0f4fa;
+}
+.inspector-actions > .issue-close-button {
+  margin-inline-start: auto;
+}
+.inspector-actions > .issue-close-button:hover:not(:disabled) {
+  background: #fff1f0;
 }
 
 @media (max-width: 600px) {
@@ -2055,22 +2080,9 @@ main > .warning {
     gap: 8px 12px;
     margin-top: 10px;
   }
-  .inspector-actions {
-    display: flex;
-    gap: 8px;
-    padding: 10px 0;
-  }
-  .inspector-actions .primary {
-    grid-column: 1 / -1;
-    justify-content: center;
-  }
-  .inspector-actions button {
+  .inspector-actions > button:not(.primary),
+  .inspector-actions > .primary {
     min-height: 44px;
-    padding: 8px 12px;
-    font-size: 13px;
-  }
-  .inspector-actions .issue-close-button {
-    margin-left: 0;
   }
 }
 
@@ -2107,7 +2119,7 @@ main > .warning {
   }
   .inspector-actions {
     align-items: stretch;
-    gap: 10px;
+    row-gap: 10px;
   }
   .inspector-actions > .primary {
     width: 100%;
@@ -2285,6 +2297,7 @@ main > .warning {
 /* タッチ操作ではキーボード表示を省き、操作名に幅を使う。 */
 @media (pointer: coarse) {
   .inspector-actions kbd,
+  .issue-status-picker kbd,
   .issue-link-shortcut {
     display: none;
   }
@@ -2373,10 +2386,17 @@ main > .warning {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .issue-status-picker select {
-  min-height: 44px;
+  min-width: 0;
+  min-height: 36px;
   font: inherit;
+}
+@media (pointer: coarse) {
+  .issue-status-picker select {
+    min-height: 44px;
+  }
 }
 
 .pr-draft-dialog form p,
