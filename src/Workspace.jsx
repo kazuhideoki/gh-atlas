@@ -224,15 +224,20 @@ export function Workspace() {
     [writing, setWriting] = useState(false);
   const [registration, setRegistration] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [verifiedRepo, setVerifiedRepo] = useState();
+  const [routeError, setRouteError] = useState("");
   const session = repos !== null;
-  const selected = repos?.find((row) => row.repo === requested);
+  const checkingRoute = session && verifiedRepo !== requested && !routeError;
+  const selected =
+    verifiedRepo === requested && repos?.find((row) => row.repo === requested);
   useEffect(() => {
+    if (verifiedRepo !== requested) return;
     const canonical = requested
       ? repos?.find((row) => row.repo.toLowerCase() === requested.toLowerCase())
           ?.repo
       : repos?.[0]?.repo;
     if (canonical && canonical !== requested) choose(canonical, true);
-  }, [repos, requested]);
+  }, [repos, requested, verifiedRepo]);
   async function run(action) {
     setError("");
     setBusy(true);
@@ -247,22 +252,32 @@ export function Workspace() {
   const listRevision = useRef(0);
   const refresh = useCallback(async () => {
     const revision = ++listRevision.current;
-    const response = await atlasRequest("/api/repos");
-    if (
-      response.status === 401 &&
-      response.headers.get("X-Atlas-Auth") === "required"
-    )
-      return;
-    const { repos: list, error } = await response.json();
-    if (!response.ok) throw Error(error || "接続できませんでした");
-    if (revision === listRevision.current) setRepos(list);
+    const target = requestedRepo();
+    setVerifiedRepo(undefined);
+    setRouteError("");
+    try {
+      const response = await atlasRequest("/api/repos");
+      if (
+        response.status === 401 &&
+        response.headers.get("X-Atlas-Auth") === "required"
+      )
+        return;
+      const { repos: list, error } = await response.json();
+      if (!response.ok) throw Error(error || "接続できませんでした");
+      if (revision === listRevision.current && target === requestedRepo()) {
+        setRepos(list);
+        setVerifiedRepo(target);
+      }
+    } catch (error) {
+      if (revision === listRevision.current && target === requestedRepo())
+        setRouteError(error.message);
+    }
   }, []);
   useEffect(() => {
-    if (!session) return;
     return subscribeRoute(() => {
-      void refresh().catch((error) => setError(error.message));
+      void refresh();
     });
-  }, [session, refresh]);
+  }, [refresh]);
   useEffect(() => {
     const initialize =
       location.pathname === "/callback"
@@ -285,7 +300,6 @@ export function Workspace() {
   }
   async function add(repo) {
     const data = await api("/api/repos", "POST", { repo });
-    await refresh();
     choose(data.repo);
     setRegistering(false);
     setEditing(false);
@@ -329,7 +343,12 @@ export function Workspace() {
         </header>
       )}
       {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">接続を確認しています…</p>}
+      {routeError && (
+        <p role="alert">
+          {routeError} <button onClick={refresh}>再試行</button>
+        </p>
+      )}
+      {(loading || checkingRoute) && <p role="status">接続を確認しています…</p>}
       {!session && !loading && (
         <section className="atlas-panel">
           <h1>GitHub に接続</h1>
@@ -338,7 +357,7 @@ export function Workspace() {
           </button>
         </section>
       )}
-      {session && (editing || (repos && !selected)) && (
+      {session && (editing || (!checkingRoute && !selected)) && (
         <section className="atlas-panel">
           <div className="atlas-panel-heading">
             <h2>リポジトリ管理</h2>
@@ -372,12 +391,7 @@ export function Workspace() {
                     const writable = e.target.checked;
                     void run(async () => {
                       await api("/api/repos/" + r.repo, "PATCH", { writable });
-                      listRevision.current++;
-                      setRepos((list) =>
-                        list.map((row) =>
-                          row.repo === r.repo ? { ...row, writable } : row,
-                        ),
-                      );
+                      await refresh();
                     });
                   }}
                 />{" "}
@@ -396,6 +410,7 @@ export function Workspace() {
                         list.filter((row) => row.repo !== r.repo),
                       );
                       if (requestedRepo() === r.repo) choose(null, true);
+                      else await refresh();
                     });
                 }}
               >
