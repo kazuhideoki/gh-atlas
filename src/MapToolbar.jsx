@@ -50,7 +50,7 @@ export default function MapToolbar({
     : failure
       ? "error"
       : incomplete
-        ? "warning"
+        ? "incomplete"
         : filtered
           ? "filtered"
           : null;

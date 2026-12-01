@@ -24,6 +24,7 @@ import {
   LinkExternalIcon,
 } from "@primer/octicons-react";
 import { createPortal } from "react-dom";
+import HeaderSearch from "./HeaderSearch.jsx";
 import RepositoryMenuActions from "./RepositoryMenuActions.jsx";
 import Markdown from "./Markdown.jsx";
 import PullRequestStateChange from "./PullRequestStateChange.jsx";
@@ -247,6 +248,7 @@ export default function PullRequests({
   const [restoredRepo, setRestoredRepo] = useState(null);
   const table = useRef(null),
     search = useRef(null),
+    searchInput = useRef(null),
     panel = useRef(null),
     menuTrigger = useRef(null),
     menuPanel = useRef(null),
@@ -473,7 +475,7 @@ export default function PullRequests({
         }
       } else if (!e.ctrlKey && e.key === "/") {
         e.preventDefault();
-        search.current?.focus();
+        search.current?.open();
       } else if (!e.ctrlKey && e.key === "Escape") {
         e.preventDefault();
         setSelected(null);
@@ -597,11 +599,16 @@ export default function PullRequests({
         createPortal(
           <>
             <div className="header-secondary">
-              <div className="pr-search">
+              <HeaderSearch
+                ref={search}
+                inputRef={searchInput}
+                label="PRを検索"
+                hasQuery={Boolean(query.trim())}
+              >
                 <div className="header-search-input">
                   <SearchIcon size={15} aria-hidden="true" />
                   <input
-                    ref={search}
+                    ref={searchInput}
                     id="pr-search-field"
                     type="search"
                     placeholder="PR番号・タイトル・作成者で検索"
@@ -611,7 +618,7 @@ export default function PullRequests({
                   />
                   <kbd aria-hidden="true">/</kbd>
                 </div>
-              </div>
+              </HeaderSearch>
               <button
                 ref={menuTrigger}
                 type="button"
