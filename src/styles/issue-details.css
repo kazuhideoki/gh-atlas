@@ -1,0 +1,150 @@
+/* Endpoints are drawn on the edge at the distributed port, not at card midpoints. */
+.issue-node > .react-flow__handle {
+  opacity: 0;
+}
+.issue-node.relation-muted:not(.region) {
+  opacity: 0.42;
+}
+
+.inspector-heading h2 a {
+  color: inherit;
+}
+.inspector-heading h2 a:hover {
+  color: #2864d7;
+}
+.issue-link-shortcut {
+  margin-inline-start: 0.4em;
+}
+.dependency-footer {
+  margin-top: 10px;
+  border-top: 1px solid #dce2eb;
+  padding-top: 10px;
+  font-size: 12px;
+}
+.dependency-footer > summary {
+  cursor: pointer;
+  color: #657188;
+  line-height: 1.8;
+}
+.dependency-footer > summary span {
+  display: inline-block;
+}
+.dependency-footer > summary span + span::before {
+  content: " · ";
+  white-space: pre;
+  margin: 0 6px;
+}
+.dependency-footer > summary small {
+  display: inline-block;
+  margin-left: 12px;
+}
+
+/* 状態と操作は別の行で示し、依存の説明は状態の補足として扱う。 */
+.detail-meta {
+  align-items: center;
+  gap: 6px 12px;
+}
+.issue-status-note {
+  flex-basis: 100%;
+}
+.issue-status-note[role="alert"] {
+  color: #9d362a;
+}
+
+.inspector-actions {
+  padding: 6px 0;
+  gap: 8px 6px;
+}
+.inspector-actions > .primary {
+  flex: 0 0 100%;
+  justify-content: center;
+  min-height: 40px;
+}
+.inspector-actions .primary kbd {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(0, 0, 0, 0.12);
+}
+.inspector-actions .issue-close-button kbd {
+  color: #942018;
+  border-color: #dfa8a3;
+}
+.inspector-actions > button:not(.primary) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 3px;
+  padding: 6px 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.inspector-actions > button:not(.primary) svg {
+  width: 14px;
+  height: 14px;
+}
+.inspector-actions > button:not(.primary) kbd {
+  padding-inline: 3px;
+}
+.inspector-actions > button:not(.primary):hover:not(:disabled) {
+  background: #f0f4fa;
+}
+.inspector-actions > .issue-close-button {
+  margin-inline-start: auto;
+}
+.inspector-actions > .issue-close-button:hover:not(:disabled) {
+  background: #fff1f0;
+}
+
+@media (max-width: 600px) {
+  .detail-meta {
+    gap: 8px 12px;
+    margin-top: 10px;
+  }
+  .inspector-actions > button:not(.primary),
+  .inspector-actions > .primary {
+    min-height: 44px;
+  }
+}
+
+/* Desktop details sit beside the map; mobile retains its bottom sheet. */
+@media (min-width: 761px) {
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: 14px;
+    min-height: 0;
+  }
+  .canvas {
+    min-width: 0;
+  }
+  main > .warning {
+    grid-column: 1 / 2;
+  }
+  main.has-detail {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 400px);
+  }
+  main > footer {
+    grid-column: 1 / -1;
+  }
+  .inspector.has-selection {
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    margin-top: 0;
+    overflow-wrap: anywhere;
+  }
+  .has-detail > .layout-sync-status {
+    right: calc(clamp(300px, 30vw, 400px) + 48px);
+  }
+  .inspector-actions {
+    align-items: stretch;
+    row-gap: 10px;
+  }
+  .inspector-actions > .primary {
+    width: 100%;
+    justify-content: center;
+  }
+}

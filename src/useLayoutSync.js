@@ -1,14 +1,15 @@
-import { repoFetch } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import { useEffect, useRef, useState } from "react";
 import { createLayoutSync } from "../lib/layout-sync.mjs";
 import { cleanPositions } from "../lib/layout.mjs";
 export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
+  const { repoFetch } = useRepositoryApi();
   const [message, setMessage] = useState("");
   const current = useRef(view);
   current.current = view;
   const sync = useRef(null);
   useEffect(() => {
-    if (!loaded || !repo || repo === "demo/task-map") return;
+    if (!loaded || !repo) return;
     const key = `task-map:layout-pending:${repo}`;
     const controller = createLayoutSync({
       initial: () => cleanPositions(current.current.positions),
@@ -79,7 +80,7 @@ export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [repo, loaded, setView, showSuccess]);
+  }, [repoFetch, repo, loaded, setView, showSuccess]);
   return {
     message,
     retry: () => sync.current?.refresh(),

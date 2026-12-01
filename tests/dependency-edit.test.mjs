@@ -2,11 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApi } from "../worker/api.js";
 import { githubRequest } from "../worker/github.js";
-import {
-  editDependency,
-  applyDemoDependency,
-  validateDependency,
-} from "../lib/dependency-edit.mjs";
+import { editDependency, validateDependency } from "../lib/dependency-edit.mjs";
 
 const repo = "example/project";
 const id = (n) => `${repo}#${n}`;
@@ -45,15 +41,10 @@ test("dependency validation preserves direction and rejects unsafe edges", () =>
   s.issues[0].dependenciesKnown = false;
   assert.throws(() => validateDependency(s, input()), /未取得/);
   s.issues[0].dependenciesKnown = true;
-  const next = applyDemoDependency(s, input());
-  assert.deepEqual(next.dependencies, [
-    ...s.dependencies,
-    { source: id(3), target: id(2) },
-  ]);
-  assert.deepEqual(
-    applyDemoDependency(next, input("remove")).dependencies,
-    s.dependencies,
-  );
+  assert.deepEqual(validateDependency(s, input()), {
+    source: s.issues[2],
+    target: s.issues[1],
+  });
 });
 
 /** 書き込みはIssue番号ではなく数値IDを使い、再取得で確認できた関係だけ反映する。 */

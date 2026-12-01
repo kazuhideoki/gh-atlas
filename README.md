@@ -79,3 +79,7 @@ gh atlas uninstall --agent codex --scope user       # Skill と Hook
 gh atlas skill uninstall --agent codex --scope user # Skill のみ
 gh atlas hook uninstall --agent codex --scope user  # Hook のみ
 ```
+
+### 旧 task-map との互換性
+
+新しい識別子には `gh-atlas` を使います。既存の Issue 本文にある `<!-- task-map-dependency-notes:v1:start -->` と終了マーカー、D1 の `task_map_*` テーブル、ブラウザの `task-map*` 保存キーは引き続き同じ名前で読み書きします。これにより、保存済みの依存理由・配置・表示設定を引き継げます。更新 API の `X-Task-Map` ヘッダーも既存クライアントとの互換性のため維持します。CLI の着手フックは、過去にコピーした `task-map: owner/repo#番号` も受け付けます。

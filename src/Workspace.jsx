@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "@primer/octicons-react";
 import { RegistrationDialog } from "./RegistrationDialog.jsx";
 import { RepositoryRegistration } from "./RepositoryRegistration.jsx";
@@ -6,7 +13,7 @@ import { App } from "./App.jsx";
 import { navigateHeaderMenu } from "./header-menu.js";
 import { atlasRequest, pendingWrites } from "./atlas-api.js";
 import { clearRepositoryCache } from "./repository-cache.js";
-const requested = new URLSearchParams(location.search).get("repo");
+const requestedRepo = () => new URLSearchParams(location.search).get("repo");
 const encode = (bytes) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
@@ -25,12 +32,21 @@ async function api(path, method = "GET", body) {
     });
   return data;
 }
+function subscribeRoute(listener) {
+  window.addEventListener("popstate", listener);
+  window.addEventListener("atlas-route", listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener("atlas-route", listener);
+  };
+}
 function choose(repo, replace = false) {
   const url = new URL(location.href);
   url.pathname = "/";
   if (repo) url.searchParams.set("repo", repo);
   else url.searchParams.delete("repo");
-  location[replace ? "replace" : "assign"](url.href);
+  history[replace ? "replaceState" : "pushState"](null, "", url);
+  window.dispatchEvent(new Event("atlas-route"));
 }
 function clearRepositoryStorage(repo) {
   const suffix = ":" + repo.toLowerCase();
@@ -54,7 +70,7 @@ async function login() {
     verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem(
     "atlas-pending",
-    JSON.stringify({ state, verifier, repo: requested }),
+    JSON.stringify({ state, verifier, repo: requestedRepo() }),
   );
   const challenge = encode(
     new Uint8Array(
@@ -199,6 +215,7 @@ function RepositoryPicker({ repos, current, disabled }) {
 }
 
 export function Workspace() {
+  const requested = useSyncExternalStore(subscribeRoute, requestedRepo);
   const [repos, setRepos] = useState(null),
     [editing, setEditing] = useState(false),
     [error, setError] = useState(""),
@@ -207,8 +224,20 @@ export function Workspace() {
     [writing, setWriting] = useState(false);
   const [registration, setRegistration] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [verifiedRepo, setVerifiedRepo] = useState();
+  const [routeError, setRouteError] = useState("");
   const session = repos !== null;
-  const selected = repos?.find((row) => row.repo === requested);
+  const checkingRoute = session && verifiedRepo !== requested && !routeError;
+  const selected =
+    verifiedRepo === requested && repos?.find((row) => row.repo === requested);
+  useEffect(() => {
+    if (verifiedRepo !== requested) return;
+    const canonical = requested
+      ? repos?.find((row) => row.repo.toLowerCase() === requested.toLowerCase())
+          ?.repo
+      : repos?.[0]?.repo;
+    if (canonical && canonical !== requested) choose(canonical, true);
+  }, [repos, requested, verifiedRepo]);
   async function run(action) {
     setError("");
     setBusy(true);
@@ -220,33 +249,48 @@ export function Workspace() {
       setBusy(false);
     }
   }
-  async function refresh() {
-    const response = await atlasRequest("/api/repos");
-    if (
-      response.status === 401 &&
-      response.headers.get("X-Atlas-Auth") === "required"
-    )
-      return;
-    const { repos: list, error } = await response.json();
-    if (!response.ok) throw Error(error || "接続できませんでした");
-    const canonical = requested
-      ? list.find((row) => row.repo.toLowerCase() === requested.toLowerCase())
-          ?.repo
-      : list[0]?.repo;
-    if (canonical && canonical !== requested) {
-      choose(canonical, true);
-      return;
+  const listRevision = useRef(0);
+  const refresh = useCallback(async () => {
+    const revision = ++listRevision.current;
+    const target = requestedRepo();
+    setVerifiedRepo(undefined);
+    setRouteError("");
+    try {
+      const response = await atlasRequest("/api/repos");
+      if (
+        response.status === 401 &&
+        response.headers.get("X-Atlas-Auth") === "required"
+      )
+        return;
+      const { repos: list, error } = await response.json();
+      if (!response.ok) throw Error(error || "接続できませんでした");
+      if (revision === listRevision.current && target === requestedRepo()) {
+        setRepos(list);
+        setVerifiedRepo(target);
+      }
+    } catch (error) {
+      if (revision === listRevision.current && target === requestedRepo())
+        setRouteError(error.message);
     }
-    setRepos(list);
-  }
+  }, []);
+  useEffect(() => {
+    return subscribeRoute(() => {
+      void refresh();
+    });
+  }, [refresh]);
   useEffect(() => {
     const initialize =
-      location.pathname === "/callback" ? completeLogin : refresh;
+      location.pathname === "/callback"
+        ? async () => {
+            await completeLogin();
+            await refresh();
+          }
+        : refresh;
     void run(initialize).finally(() => setLoading(false));
     const update = () => setWriting(pendingWrites > 0);
     window.addEventListener("atlas-writing", update);
     return () => window.removeEventListener("atlas-writing", update);
-  }, []);
+  }, [refresh]);
   function logout() {
     return run(async () => {
       await api("/api/auth/logout", "POST");
@@ -257,6 +301,8 @@ export function Workspace() {
   async function add(repo) {
     const data = await api("/api/repos", "POST", { repo });
     choose(data.repo);
+    setRegistering(false);
+    setEditing(false);
   }
   const repoSelect = session ? (
     <RepositoryPicker
@@ -297,7 +343,12 @@ export function Workspace() {
         </header>
       )}
       {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">接続を確認しています…</p>}
+      {routeError && (
+        <p role="alert">
+          {routeError} <button onClick={refresh}>再試行</button>
+        </p>
+      )}
+      {(loading || checkingRoute) && <p role="status">接続を確認しています…</p>}
       {!session && !loading && (
         <section className="atlas-panel">
           <h1>GitHub に接続</h1>
@@ -306,7 +357,7 @@ export function Workspace() {
           </button>
         </section>
       )}
-      {session && (editing || (repos && !selected)) && (
+      {session && (editing || (!checkingRoute && !selected)) && (
         <section className="atlas-panel">
           <div className="atlas-panel-heading">
             <h2>リポジトリ管理</h2>
@@ -340,7 +391,7 @@ export function Workspace() {
                     const writable = e.target.checked;
                     void run(async () => {
                       await api("/api/repos/" + r.repo, "PATCH", { writable });
-                      location.reload();
+                      await refresh();
                     });
                   }}
                 />{" "}
@@ -354,10 +405,12 @@ export function Workspace() {
                       await api("/api/repos/" + r.repo, "DELETE");
                       clearRepositoryCache(r.repo);
                       clearRepositoryStorage(r.repo);
-                      choose(
-                        r.repo === selected?.repo ? null : requested,
-                        true,
+                      listRevision.current++;
+                      setRepos((list) =>
+                        list.filter((row) => row.repo !== r.repo),
                       );
+                      if (requestedRepo() === r.repo) choose(null, true);
+                      else await refresh();
                     });
                 }}
               >
@@ -383,7 +436,7 @@ export function Workspace() {
       )}
       {selected && (
         <App
-          key={selected.repo}
+          key={selected.repo + ":" + Boolean(selected.writable)}
           repo={selected.repo}
           repoSelect={repoSelect}
           repoManage={repoManage}

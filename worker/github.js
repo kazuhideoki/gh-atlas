@@ -28,7 +28,7 @@ export function githubRequest(
   if (!token) throw new GitHubError("configuration");
   return async (path, body, method) => {
     if (Date.now() >= deadline) throw new GitHubError("timeout");
-    // Writes stay within the fixed repository and the task-map's issue operations.
+    // Writes stay within the fixed repository and gh-atlas’s issue operations.
     const prefix = "/repos/" + repo + "/";
     const relative = path.startsWith(prefix) ? path.slice(prefix.length) : "";
     const graphql = path === "/graphql";
@@ -141,7 +141,7 @@ export function githubRequest(
             : /redirect/i.test(error?.message)
               ? "redirect"
               : "fetch-failed";
-      console.error("task-map GitHub transport", cause);
+      console.error("gh-atlas GitHub transport", cause);
       throw new GitHubError("network");
     }
     if (
@@ -190,7 +190,7 @@ export function githubRequest(
         throw new GitHubError("pull-request-permission", 403);
       // Classify fields, never log response messages, headers or credentials.
       console.error(
-        "task-map GitHub GraphQL fields",
+        "gh-atlas GitHub GraphQL fields",
         JSON.stringify(
           data.errors.map((e) => ({
             type: e.type || "unknown",

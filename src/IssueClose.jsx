@@ -1,4 +1,4 @@
-import { repoMutation } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import { useRef, useState } from "react";
 import { IssueClosedIcon } from "@primer/octicons-react";
 
@@ -9,6 +9,7 @@ export default function IssueClose({
   onClosed,
   onBusyChange,
 }) {
+  const { repoMutation } = useRepositoryApi();
   const dialog = useRef(null);
   const form = useRef(null);
   const submitting = useRef(false);

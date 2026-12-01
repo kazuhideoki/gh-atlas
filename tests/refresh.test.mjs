@@ -197,9 +197,11 @@ test("failed dependencies keep previous edges and retry without a new issue upda
 });
 
 /** 直近1分を重ねて読んでも、変更のない課題の依存を再取得せず、手動照合では確認し直す。 */
-test("overlap reuses unchanged dependencies while changed issues and full refresh are reconciled", async () => {
+test("overlap reads embedded dependencies and reconciles incomplete results via REST", async () => {
   const timestamp = new Date().toISOString();
-  const initial = [issue(1, "One", timestamp), issue(2, "Two", timestamp)];
+  const initial = [issue(1, "One", timestamp), issue(2, "Two", timestamp)].map(
+    (row) => ({ ...row, blockedBy: page([]) }),
+  );
   const previous = await collect(repo, source(initial));
   const calls = [];
   const dependencies = async (path) => {
@@ -216,7 +218,14 @@ test("overlap reuses unchanged dependencies while changed issues and full refres
   assert.ok(unchanged.issues.every((i) => i.dependenciesKnown));
   const changed = [
     initial[0],
-    issue(2, "Renamed", new Date(Date.parse(timestamp) + 1000).toISOString()),
+    {
+      ...issue(
+        2,
+        "Renamed",
+        new Date(Date.parse(timestamp) + 1000).toISOString(),
+      ),
+      blockedBy: page([], true),
+    },
   ];
   const updated = await collect(
     repo,
@@ -227,10 +236,18 @@ test("overlap reuses unchanged dependencies while changed issues and full refres
   assert.equal(calls.length, 1);
   assert.match(calls[0], /\/issues\/2\/dependencies/);
   calls.length = 0;
-  await collect(repo, source(changed, dependencies), undefined, {
-    previous: updated,
-    full: true,
-  });
+  await collect(
+    repo,
+    source(
+      changed.map((row) => ({ ...row, blockedBy: page([], true) })),
+      dependencies,
+    ),
+    undefined,
+    {
+      previous: updated,
+      full: true,
+    },
+  );
   assert.equal(calls.length, 2);
 });
 

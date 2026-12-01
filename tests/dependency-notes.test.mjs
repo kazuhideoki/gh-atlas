@@ -6,10 +6,7 @@ import {
   dependencyTooltip,
 } from "../lib/dependency-notes.mjs";
 import { normalizeIssue } from "../lib/github.mjs";
-import {
-  applyDemoDependency,
-  editDependency,
-} from "../lib/dependency-edit.mjs";
+import { editDependency } from "../lib/dependency-edit.mjs";
 import { githubRequest } from "../worker/github.js";
 
 const repo = "example/project";
@@ -174,15 +171,11 @@ test("removing the final reason removes its block and preserves surrounding Mark
   }
 });
 
-test("demo saves normalize pasted line endings before checking the length", () => {
-  const { snapshot } = fixture();
-  const firstLine = "あ".repeat(498);
-  const pasted = firstLine + "\r\nい";
-  const saved = applyDemoDependency(snapshot, input(pasted));
-  assert.equal(saved.issues[1].dependencyNotes[id(1)], firstLine + "\nい");
-  const removed = applyDemoDependency(saved, input("", pasted));
-  assert.deepEqual(removed.issues[1].dependencyNotes, {});
-  assert.throws(() => applyDemoDependency(snapshot, input("あ\rい")));
+test("note writes normalize pasted line endings before checking the length", () => {
+  const line = "あ".repeat(498);
+  const saved = writeDependencyNote("", repo, id(1), line + "\r\nい");
+  assert.equal(readDependencyNotes(saved, repo).notes[id(1)], line + "\nい");
+  assert.throws(() => writeDependencyNote("", repo, id(1), "あ\rい"));
 });
 
 /** 実アダプターを通じた本文PATCHと再取得で追加・編集・削除を確認し、権限範囲を保つ。 */

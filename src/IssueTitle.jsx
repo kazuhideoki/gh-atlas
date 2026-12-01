@@ -1,4 +1,4 @@
-import { repoFetch } from "./atlas-api.js";
+import { useRepositoryApi } from "./RepositoryApi.js";
 import { useRef, useState } from "react";
 import { PencilIcon } from "@primer/octicons-react";
 import { ISSUE_TITLE_LIMIT, validIssueTitle } from "../lib/issue-title.mjs";
@@ -11,6 +11,7 @@ export default function IssueTitle({
   onRenamed,
   onDismiss,
 }) {
+  const { repoFetch } = useRepositoryApi();
   const dialog = useRef(null);
   const field = useRef(null);
   const submitting = useRef(false);

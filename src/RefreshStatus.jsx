@@ -89,7 +89,7 @@ export default function RefreshStatus({
           {message}
         </p>
       )}
-      {!snapshot?.demo && snapshot?.fetchedAt && (
+      {snapshot?.fetchedAt && (
         <p className="muted">
           {snapshot.relationsPending || failure || busy
             ? "前回の取得完了"
