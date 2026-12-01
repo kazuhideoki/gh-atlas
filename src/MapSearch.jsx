@@ -5,12 +5,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { SearchIcon } from "@primer/octicons-react";
 import { jumpCandidates } from "../lib/keyboard.mjs";
+import HeaderSearch from "./HeaderSearch.jsx";
 
 export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
   const input = useRef(null);
+  const search = useRef(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -24,12 +25,7 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
   const active = Math.min(index, candidates.length - 1);
   const activeId = active >= 0 ? `map-search-result-${active}` : undefined;
 
-  function showSearch() {
-    // タップの処理中に入力欄へフォーカスし、モバイルのキーボードを開く。
-    flushSync(() => setOpen(true));
-    input.current?.focus();
-  }
-  useImperativeHandle(ref, () => ({ open: showSearch }));
+  useImperativeHandle(ref, () => ({ open: () => search.current?.open() }));
   useEffect(() => {
     if (open && activeId)
       document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
@@ -41,7 +37,7 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
     setIndex(0);
   }
   function choose(id) {
-    close();
+    search.current?.close();
     focusMap();
     onJump(id);
   }
@@ -57,8 +53,7 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
     if (event.key === "Escape" && open) {
       event.preventDefault();
       event.stopPropagation();
-      close();
-      focusMap();
+      if (!search.current?.close(true)) focusMap();
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       if (!candidates.length) return;
       event.preventDefault();
@@ -71,11 +66,11 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
   }
 
   return (
-    <div
-      className={`map-search${open ? " is-open" : ""}`}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) close();
-      }}
+    <HeaderSearch
+      ref={search}
+      inputRef={input}
+      label="Issue・PRを検索"
+      onDismiss={close}
     >
       <div className="map-search-field" id="map-search-field">
         <div className="map-search-input header-search-input">
@@ -130,6 +125,6 @@ export default function MapSearch({ ref, snapshot, onJump, focusMap }) {
           )}
         </div>
       </div>
-    </div>
+    </HeaderSearch>
   );
 }

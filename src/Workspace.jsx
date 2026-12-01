@@ -110,7 +110,16 @@ function RepositoryPicker({ repos, current, disabled }) {
         popoverTarget={id}
         disabled={disabled}
       >
-        {current || "リポジトリを選択"}
+        {current ? (
+          <>
+            <span className="repo-select-full">{current}</span>
+            <span className="repo-select-short" aria-hidden="true">
+              {current.split("/").at(-1)}
+            </span>
+          </>
+        ) : (
+          "リポジトリを選択"
+        )}
         <ChevronDownIcon
           size={14}
           className="repo-select-chevron"
