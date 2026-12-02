@@ -51,6 +51,13 @@ test("PR Markdown never executes HTML or unsafe URL protocols", () => {
   assert.ok(!html.includes("hidden"));
 });
 
+test("PR Markdown uses the first definition for a repeated reference label", () => {
+  const html = render(
+    '[仕様書][spec]\n\n[spec]: https://example.com/current "Current"\n[SPEC]: https://example.com/old "Old"',
+  );
+  assert.match(html, /href="https:\/\/example\.com\/current" title="Current"/);
+});
+
 test("GFM tables, task lists, strikethrough and literal URLs render safely", () => {
   const html = render(
     "| 進捗 | 参照 |\n| --- | ---: |\n| ~~旧~~ | https://example.com |\n\n- [x] 完了\n- [ ] <img src=x> [危険](javascript:alert)",
