@@ -106,19 +106,20 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   const worker = createWorker(new Map());
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
-  let failRotationWrite;
+  let failRotationWrites = 0;
+  let loseRotationResponse = false;
   let rotationWrites = 0;
   const prepare = (sql, args = []) => ({
     bind: (...params) => prepare(sql, params),
     first: async () => {
       if (sql.startsWith("UPDATE atlas_sessions SET secret=")) {
         rotationWrites++;
-        if (failRotationWrite === "before-commit") {
-          failRotationWrite = undefined;
+        if (failRotationWrites > 0) {
+          failRotationWrites--;
           throw Error("D1 temporarily unavailable");
         }
-        if (failRotationWrite === "after-commit") {
-          failRotationWrite = undefined;
+        if (loseRotationResponse) {
+          loseRotationResponse = false;
           sqlite.prepare(sql).get(...args);
           throw Error("D1 response lost");
         }
@@ -181,10 +182,12 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     assert.equal(options.redirect, "manual");
     return repoResponse();
   });
+  const waitUntil = t.mock.fn();
   async function call(path, init = {}, bindings = env) {
     const response = await worker.fetch(
       new Request(origin + path, init),
       bindings,
+      { waitUntil },
     );
     assertSecurityHeaders(response);
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
@@ -465,7 +468,9 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   };
   const firstRequest = repos(headers);
   await rotationStarted.promise;
-  failRotationWrite = "before-commit";
+  failRotationWrites = 2;
+  const pendingRotation = waitUntil.mock.calls.at(-1).arguments[0];
+  assert.ok(pendingRotation instanceof Promise);
   const registerAfterRotation = () =>
     otherWorker.fetch(
       new Request(origin + "/api/repos", post({ repo: "test/repo" }, headers)),
@@ -486,7 +491,8 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   assert.equal((await firstRequest).status, 200);
   assert.equal((await concurrent).status, 200);
   assert.equal(refreshCalls, 1);
-  assert.equal(rotationWrites, 2);
+  assert.equal((await pendingRotation).status, "updated");
+  assert.equal(rotationWrites, 3);
   assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
 
   refresh = (body) => {
@@ -498,10 +504,10 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
       refresh_token_expires_in: grantRefreshExpiresIn,
     });
   };
-  failRotationWrite = "after-commit";
+  loseRotationResponse = true;
   t.mock.timers.setTime(issuedAt + 2 * grantExpiresIn * 1000);
   assert.equal((await repos(headers)).status, 200);
-  assert.equal(rotationWrites, 4);
+  assert.equal(rotationWrites, 5);
   assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
 
   refresh = (body) => {

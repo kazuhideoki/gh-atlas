@@ -126,7 +126,7 @@ export function github(token, path) {
     redirect: "manual",
   });
 }
-export async function authenticate(request, env) {
+export async function authenticate(request, env, ctx) {
   const session = readSession(request.headers);
   if (!session) return null;
   const id = await digest(session);
@@ -148,11 +148,14 @@ export async function authenticate(request, env) {
     const now = Date.now();
     if (tokens.accessExpires > now + refreshMargin) return tokens.accessToken;
     if (!(row.lease_expires > now)) {
-      const result = await refreshSession(env.DB, id, owner, row.secret, () =>
+      const rotation = refreshSession(env.DB, id, owner, row.secret, () =>
         tokens.refreshExpires <= Date.now()
           ? null
           : rotateTokens(env, tokens.refreshToken),
       );
+      // Finish persisting any rotated credentials even if the client disconnects.
+      ctx?.waitUntil?.(rotation);
+      const result = await rotation;
       if (result?.status === "updated") return result.accessToken;
       if (result?.status === "revoked")
         return sessionRequired({ "Set-Cookie": sessionCookie("", 0) });
