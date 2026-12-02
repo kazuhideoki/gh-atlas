@@ -22,7 +22,9 @@ export default function Markdown({ children = "", baseUrl }) {
   const tree = useMemo(() => fromMarkdown(children, options), [children]);
   const definitions = new Map();
   function collect(node) {
-    if (node.type === "definition") definitions.set(node.identifier, node);
+    if (node.type === "definition" && !definitions.has(node.identifier)) {
+      definitions.set(node.identifier, node);
+    }
     node.children?.forEach(collect);
   }
   collect(tree);
