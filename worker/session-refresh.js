@@ -39,9 +39,21 @@ export async function refreshSession(
       ? db.prepare(`UPDATE atlas_sessions SET secret=? ${predicate}`)
       : db.prepare(`DELETE FROM atlas_sessions ${predicate}`);
     const params = [digest, owner, previousSecret, Date.now(), digest, holder];
-    const changed = await statement
-      .bind(...(next ? [next.secret, ...params] : params))
-      .first();
+    const write = statement.bind(...(next ? [next.secret, ...params] : params));
+    let changed;
+    if (next) {
+      // GitHub has already invalidated the old token. Retry the same D1
+      // write under the lease without exchanging the token again.
+      try {
+        changed = await write.first();
+      } catch {
+        changed = await write.first();
+      }
+    } else {
+      changed = await write.first();
+    }
+    // If a write committed but its response was lost, the old-secret guard
+    // now matches nothing and authenticate rereads the committed tokens.
     if (!changed) return null;
     return next
       ? { status: "updated", accessToken: next.accessToken }

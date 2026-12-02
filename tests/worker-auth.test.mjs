@@ -106,9 +106,25 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   const worker = createWorker(new Map());
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
+  let failRotationWrite;
+  let rotationWrites = 0;
   const prepare = (sql, args = []) => ({
     bind: (...params) => prepare(sql, params),
-    first: async () => sqlite.prepare(sql).get(...args),
+    first: async () => {
+      if (sql.startsWith("UPDATE atlas_sessions SET secret=")) {
+        rotationWrites++;
+        if (failRotationWrite === "before-commit") {
+          failRotationWrite = undefined;
+          throw Error("D1 temporarily unavailable");
+        }
+        if (failRotationWrite === "after-commit") {
+          failRotationWrite = undefined;
+          sqlite.prepare(sql).get(...args);
+          throw Error("D1 response lost");
+        }
+      }
+      return sqlite.prepare(sql).get(...args);
+    },
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
     run: async () => sqlite.prepare(sql).run(...args),
   });
@@ -449,6 +465,7 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   };
   const firstRequest = repos(headers);
   await rotationStarted.promise;
+  failRotationWrite = "before-commit";
   const registerAfterRotation = () =>
     otherWorker.fetch(
       new Request(origin + "/api/repos", post({ repo: "test/repo" }, headers)),
@@ -469,6 +486,7 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   assert.equal((await firstRequest).status, 200);
   assert.equal((await concurrent).status, 200);
   assert.equal(refreshCalls, 1);
+  assert.equal(rotationWrites, 2);
   assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
 
   refresh = (body) => {
@@ -477,6 +495,21 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
       access_token: rotatedToken,
       expires_in: grantExpiresIn,
       refresh_token: refreshToken,
+      refresh_token_expires_in: grantRefreshExpiresIn,
+    });
+  };
+  failRotationWrite = "after-commit";
+  t.mock.timers.setTime(issuedAt + 2 * grantExpiresIn * 1000);
+  assert.equal((await repos(headers)).status, 200);
+  assert.equal(rotationWrites, 4);
+  assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
+
+  refresh = (body) => {
+    assert.equal(body.refresh_token, refreshToken);
+    return Response.json({
+      access_token: rotatedToken,
+      expires_in: grantExpiresIn,
+      refresh_token: rotatedRefresh,
       refresh_token_expires_in: grantRefreshExpiresIn,
     });
   };
