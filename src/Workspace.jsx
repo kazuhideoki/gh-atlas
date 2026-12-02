@@ -82,6 +82,7 @@ async function login() {
       new URLSearchParams({
         client_id: clientId,
         redirect_uri: location.origin + "/callback",
+        scope: "offline_access",
         state,
         code_challenge: challenge,
         code_challenge_method: "S256",

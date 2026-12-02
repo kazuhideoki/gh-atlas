@@ -12,6 +12,13 @@ export function prepareDatabase(db) {
           sql.trim().replace(/^CREATE TABLE /, "CREATE TABLE IF NOT EXISTS "),
         ),
       );
+    ddl.push(
+      db.prepare(`CREATE TABLE IF NOT EXISTS atlas_session_refresh_leases (
+        digest TEXT PRIMARY KEY REFERENCES atlas_sessions(digest) ON DELETE CASCADE,
+        holder TEXT NOT NULL,
+        expires INTEGER NOT NULL
+      )`),
+    );
     ready.set(
       db,
       db.batch(ddl).catch((error) => {

@@ -126,7 +126,14 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   };
   let grantToken = githubToken;
   let owner = 123;
-  let grantExpiresIn = 600;
+  const refreshToken = "ghr_test-refresh-token";
+  const rotatedToken = "ghu_rotated-access-token";
+  const rotatedRefresh = "ghr_rotated-refresh-token";
+  const weekInSeconds = 604800;
+  const grantExpiresIn = 28800;
+  let grantRefreshExpiresIn = 15897600;
+  let currentAccessToken = githubToken;
+  let refresh = () => assert.fail("Unexpected token refresh");
   let repoResponse = () =>
     Response.json({
       id: 1,
@@ -135,19 +142,23 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     });
   const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "https://github.com/login/oauth/access_token") {
+      assert.equal(options.redirect, "manual");
       const body = JSON.parse(options.body);
       assert.equal(body.client_id, env.GITHUB_APP_CLIENT_ID);
       assert.equal(body.client_secret, env.GITHUB_APP_CLIENT_SECRET);
+      if (body.grant_type === "refresh_token") return refresh(body);
       assert.equal(body.code_verifier, verifier);
       assert.equal(body.redirect_uri, origin + "/callback");
       return body.code === "valid-code"
         ? Response.json({
             access_token: grantToken,
             expires_in: grantExpiresIn,
+            refresh_token: refreshToken,
+            refresh_token_expires_in: grantRefreshExpiresIn,
           })
         : Response.json({ error: "bad_verification_code" });
     }
-    assert.equal(options.headers.Authorization, "Bearer " + githubToken);
+    assert.equal(options.headers.Authorization, "Bearer " + currentAccessToken);
     if (url === "https://api.github.com/user")
       return Response.json({ id: owner });
     assert.match(url, /^https:\/\/api\.github\.com\/repos\/test\//);
@@ -238,12 +249,13 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   const cookie = setCookie.split(";")[0];
   assert.match(
     setCookie,
-    /^__Host-gh-atlas-session=[\da-f-]{36}; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax; Secure$/,
+    /^__Host-gh-atlas-session=[\da-f-]{36}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$/,
   );
   const stored = sqlite
     .prepare("SELECT digest,secret,expires FROM atlas_sessions")
     .get();
   assert.doesNotMatch(stored.secret, /test-github-token/);
+  assert.doesNotMatch(stored.secret, /test-refresh-token/);
   assert.notEqual(stored.digest, cookie.slice(cookieName.length + 1));
   assert.equal(
     (await repos({ "X-Atlas-Session": cookie.slice(cookieName.length + 1) }))
@@ -254,7 +266,7 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
 
   const oldSession = crypto.randomUUID();
   const legacyDigest = createHash("sha256")
-    .update("cookie:" + oldSession)
+    .update("github-app-cookie:" + oldSession)
     .digest("base64");
   sqlite
     .prepare("INSERT INTO atlas_sessions VALUES(?,?,?,?)")
@@ -384,20 +396,108 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   assert.equal((await logout({ Origin: origin })).status, 200);
 
   const issuedAt = Date.now();
-  const weekInSeconds = 604800;
   t.mock.timers.enable({ apis: ["Date"], now: issuedAt });
-  for (const expiresIn of [undefined, 2 * weekInSeconds]) {
-    grantExpiresIn = expiresIn;
-    t.mock.timers.setTime(issuedAt);
+  async function loginWithExpiry(maxAge) {
     const response = await exchange();
     assert.equal(response.status, 200);
     const sessionCookie = response.headers.get("Set-Cookie");
-    assert.match(sessionCookie, /; Max-Age=604800;/);
-    const headers = { Cookie: sessionCookie.split(";")[0] };
-    const expires = issuedAt + weekInSeconds * 1000;
-    t.mock.timers.setTime(expires - 1);
-    assert.equal((await repos(headers)).status, 200);
-    t.mock.timers.setTime(expires);
-    assert.equal((await repos(headers)).status, 401);
+    assert.ok(sessionCookie.includes(`Max-Age=${maxAge};`));
+    return { Cookie: sessionCookie.split(";")[0] };
   }
+  const headers = await loginWithExpiry(weekInSeconds);
+  const expiry = () =>
+    sqlite.prepare("SELECT expires FROM atlas_sessions").get().expires;
+  assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
+
+  t.mock.timers.setTime(issuedAt + grantExpiresIn * 1000);
+  refresh = () => new Response(null, { status: 503 });
+  const unavailable = await repos(headers);
+  assert.equal(unavailable.status, 502);
+  assert.equal(unavailable.headers.get("X-Atlas-Auth"), null);
+  assert.equal(unavailable.headers.get("Set-Cookie"), null);
+  assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
+
+  refresh = () => {
+    // A redirect is rejected before reading its body or forwarding credentials.
+    return Response.redirect("https://other.example/token");
+  };
+  const redirect = await repos(headers);
+  assert.equal(redirect.status, 502);
+  assert.equal(redirect.headers.get("Set-Cookie"), null);
+
+  refresh = () => {
+    throw new DOMException("timeout", "TimeoutError");
+  };
+  assert.equal((await repos(headers)).status, 502);
+
+  const otherWorker = createWorker(new Map());
+  const rotationStarted = Promise.withResolvers();
+  const finishRotation = Promise.withResolvers();
+  let refreshCalls = 0;
+  refresh = async (body) => {
+    refreshCalls++;
+    assert.equal(body.refresh_token, refreshToken);
+    rotationStarted.resolve();
+    await finishRotation.promise;
+    currentAccessToken = rotatedToken;
+    return Response.json({
+      access_token: rotatedToken,
+      expires_in: grantExpiresIn,
+      refresh_token: rotatedRefresh,
+      refresh_token_expires_in: grantRefreshExpiresIn,
+    });
+  };
+  const firstRequest = repos(headers);
+  await rotationStarted.promise;
+  const registerAfterRotation = () =>
+    otherWorker.fetch(
+      new Request(origin + "/api/repos", post({ repo: "test/repo" }, headers)),
+      { ...env, DB: { ...DB } },
+    );
+  repoResponse = () => Response.json({ id: 1, full_name: "test/repo" });
+  const concurrent = registerAfterRotation();
+  try {
+    const leaseCount = sqlite.prepare(
+      "SELECT count(*) AS count FROM atlas_session_refresh_leases",
+    );
+    assert.equal(leaseCount.get().count, 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(refreshCalls, 1);
+  } finally {
+    finishRotation.resolve();
+  }
+  assert.equal((await firstRequest).status, 200);
+  assert.equal((await concurrent).status, 200);
+  assert.equal(refreshCalls, 1);
+  assert.equal(expiry(), issuedAt + weekInSeconds * 1000);
+
+  refresh = (body) => {
+    assert.equal(body.refresh_token, rotatedRefresh);
+    return Response.json({
+      access_token: rotatedToken,
+      expires_in: grantExpiresIn,
+      refresh_token: refreshToken,
+      refresh_token_expires_in: grantRefreshExpiresIn,
+    });
+  };
+  t.mock.timers.setTime(expiry() - 1);
+  assert.equal((await repos(headers)).status, 200);
+  t.mock.timers.setTime(expiry());
+  assert.equal((await repos(headers)).status, 401);
+
+  grantRefreshExpiresIn = 2 * grantExpiresIn;
+  currentAccessToken = githubToken;
+  const revokedAt = Date.now();
+  const revokedHeaders = await loginWithExpiry(grantRefreshExpiresIn);
+  t.mock.timers.setTime(revokedAt + grantExpiresIn * 1000);
+  refresh = () => Response.json({ error: "bad_refresh_token" });
+  const revoked = await repos(revokedHeaders);
+  assert.equal(revoked.status, 401);
+  assert.equal(revoked.headers.get("X-Atlas-Auth"), "required");
+  assert.match(revoked.headers.get("Set-Cookie"), /; Max-Age=0;/);
+  assert.equal(sqlite.prepare("SELECT * FROM atlas_sessions").get(), undefined);
+  assert.equal(
+    sqlite.prepare("SELECT * FROM atlas_session_refresh_leases").get(),
+    undefined,
+  );
 });

@@ -11,8 +11,9 @@ export function json(data, status = 200, headers = {}) {
   });
 }
 
-export function sessionRequired() {
+export function sessionRequired(headers = {}) {
   return json({ error: "ログインしてください" }, 401, {
+    ...headers,
     "X-Atlas-Auth": "required",
   });
 }
