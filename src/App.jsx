@@ -57,7 +57,7 @@ const defaults = {
   showClosedStandalone: false,
 };
 
-function MapApp({ repo, repoSelect, repoManage }) {
+function MapApp({ repo, registrationId, repoSelect, repoManage }) {
   const [mode, setMode] = useState(() =>
     new URLSearchParams(location.search).get("view") === "prs"
       ? "prs"
@@ -159,8 +159,13 @@ function MapApp({ repo, repoSelect, repoManage }) {
       )?.focus({ preventScroll: true }),
     );
   }
+  const storageScope =
+    !snapshotRepo || registrationId === "legacy"
+      ? snapshotRepo
+      : registrationId + ":" + snapshotRepo;
   const layoutSync = useLayoutSync(
-    snapshot?.repo,
+    storageScope,
+    registrationId,
     loaded,
     view,
     setView,
@@ -170,7 +175,7 @@ function MapApp({ repo, repoSelect, repoManage }) {
     if (!snapshotRepo) return;
     try {
       const saved = JSON.parse(
-        localStorage.getItem(`task-map:${snapshotRepo}`) || "null",
+        localStorage.getItem(`task-map:${storageScope}`) || "null",
       );
       setView(
         saved && typeof saved === "object"
@@ -198,15 +203,15 @@ function MapApp({ repo, repoSelect, repoManage }) {
       setNotice("表示設定を読み込めませんでした。初期表示を使用しています。");
     }
     setLoaded(true);
-  }, [snapshotRepo]);
+  }, [snapshotRepo, storageScope]);
   useEffect(() => {
     if (loaded && snapshotRepo)
       try {
-        localStorage.setItem(`task-map:${snapshotRepo}`, JSON.stringify(view));
+        localStorage.setItem(`task-map:${storageScope}`, JSON.stringify(view));
       } catch {
         setNotice("表示設定を保存できません。");
       }
-  }, [view, loaded, snapshotRepo]);
+  }, [view, loaded, snapshotRepo, storageScope]);
   const set = (patch) => setView((v) => ({ ...v, ...patch }));
   const toggle = useCallback(
     (id, wasClosed) =>
@@ -956,13 +961,18 @@ function MapApp({ repo, repoSelect, repoManage }) {
     </div>
   );
 }
-export function App({ repo, repoSelect, repoManage }) {
+export function App({ repo, registrationId, repoSelect, repoManage }) {
   const [client] = useState(() => createRepositoryApi(repo));
   useLayoutEffect(() => () => client.dispose(), [client]);
   return (
     <RepositoryApi.Provider value={client}>
       <ReactFlowProvider>
-        <MapApp repo={repo} repoSelect={repoSelect} repoManage={repoManage} />
+        <MapApp
+          registrationId={registrationId}
+          repo={repo}
+          repoSelect={repoSelect}
+          repoManage={repoManage}
+        />
       </ReactFlowProvider>
     </RepositoryApi.Provider>
   );

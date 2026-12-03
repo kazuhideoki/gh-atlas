@@ -487,9 +487,17 @@ export function createApi({
   };
 }
 
-export function handleApi(request, env, ctx, repo, token, writable) {
+export function handleApi(
+  request,
+  env,
+  ctx,
+  repo,
+  token,
+  writable,
+  registrationId,
+) {
   if (new URL(request.url).pathname === "/api/layout")
-    return layoutApi(request, new LayoutStore(env.DB, repo));
+    return layoutApi(request, new LayoutStore(env.DB, repo, registrationId));
   return createApi({
     repo,
     store: new SnapshotStore(env.DB, repo),

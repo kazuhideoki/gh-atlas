@@ -12,7 +12,12 @@ const a = "first/map",
   b = "second/map";
 test("parallel repositories isolate cached issue #1, leases and layouts", async () => {
   const db = new DatabaseSync(":memory:");
-  for (const file of ["0000_task_map_cache", "0001_task_map_layout"])
+  for (const file of [
+    "0000_task_map_cache",
+    "0001_task_map_layout",
+    "0002_atlas",
+    "0003_registration_id",
+  ])
     db.exec(
       readFileSync(
         new URL("../drizzle/" + file + ".sql", import.meta.url),
@@ -27,12 +32,19 @@ test("parallel repositories isolate cached issue #1, leases and layouts", async 
       }),
     }),
   };
+  for (const [index, repo] of [a, b].entries())
+    db.prepare("INSERT INTO atlas_repos (repo, github_id) VALUES (?, ?)").run(
+      repo,
+      index + 1,
+    );
   await Promise.all(
     [a, b].map(async (repo) => {
       const store = new SnapshotStore(DB, repo);
       assert.ok(await store.acquireWrite(10000, repo));
       await store.finish(repo, { repo, number: 1 }, null);
-      await new LayoutStore(DB, repo).write({ [repo + "#1"]: { x: 7, y: 9 } });
+      await new LayoutStore(DB, repo, "legacy").write({
+        [repo + "#1"]: { x: 7, y: 9 },
+      });
     }),
   );
   for (const repo of [a, b]) {
@@ -40,9 +52,10 @@ test("parallel repositories isolate cached issue #1, leases and layouts", async 
       JSON.parse((await new SnapshotStore(DB, repo).read()).snapshot).repo,
       repo,
     );
-    assert.deepEqual(Object.keys(await new LayoutStore(DB, repo).read()), [
-      repo + "#1",
-    ]);
+    assert.deepEqual(
+      Object.keys(await new LayoutStore(DB, repo, "legacy").read()),
+      [repo + "#1"],
+    );
   }
 });
 test("read-only and cross-repository writes are rejected before dispatch", async () => {

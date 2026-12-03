@@ -109,7 +109,7 @@ async function dispatch(request, env, ctx, localToken) {
     return json({
       repos: (
         await env.DB.prepare(
-          "SELECT repo,writable FROM atlas_repos ORDER BY repo",
+          "SELECT repo,writable,registration_id FROM atlas_repos ORDER BY repo",
         ).all()
       ).results,
     });
@@ -120,9 +120,9 @@ async function dispatch(request, env, ctx, localToken) {
     const info = await repositoryInfo(token, repo, appSlug);
     if (info instanceof Response) return info;
     const inserted = await env.DB.prepare(
-      "INSERT INTO atlas_repos(repo,github_id) VALUES(?,?) ON CONFLICT DO NOTHING RETURNING repo",
+      "INSERT INTO atlas_repos(repo,github_id,registration_id) VALUES(?,?,?) ON CONFLICT DO NOTHING RETURNING repo",
     )
-      .bind(info.full_name, info.id)
+      .bind(info.full_name, info.id, crypto.randomUUID())
       .first();
     if (inserted) return json({ repo: inserted.repo });
     const registered = await env.DB.prepare(
@@ -210,6 +210,7 @@ async function dispatch(request, env, ctx, localToken) {
     repo,
     token,
     writable,
+    row.registration_id,
   );
   const data = await result.json();
   if (appSlug && data.permissions) {
