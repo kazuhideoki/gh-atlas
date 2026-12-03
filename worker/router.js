@@ -96,7 +96,8 @@ async function dispatch(request, env, ctx, localToken) {
       return logout(request, env);
   }
   const appSlug = localToken ? null : env.GITHUB_APP_SLUG;
-  const token = localToken || (await authenticate(request, env));
+  const token = localToken || (await authenticate(request, env, ctx));
+  if (token instanceof Response) return token;
   if (!token) return sessionRequired();
   if (path === "/api/repos/candidates" && ["GET", "POST"].includes(method))
     return repositoryCandidates(

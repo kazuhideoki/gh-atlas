@@ -40,7 +40,7 @@ Issue 詳細では Backlog / Todo / In progress / In review を選択できま�
    マージ可否は GraphQL の `mergeStateStatus` や `reviewDecision` から取得するため Administration は不要です。ホスト版は Contents の書き込みを要求しません。PR のマージにはこの権限が必要です。[GitHub のマージ API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
 3. Site の実行時変数に GitHub App の `GITHUB_APP_CLIENT_ID`（Client ID）、`GITHUB_APP_SLUG`（App の公開 URL の末尾）、所有者の数値 ID `GH_ATLAS_OWNER_ID` を設定します。App の Client secret は `GITHUB_APP_CLIENT_SECRET`、base64 で表した32バイトの乱数は `GH_ATLAS_SECRET` として秘密変数に保存します。既存 Site は所有者 ID と暗号鍵を引き継ぎます。
-4. 以下の手順でデプロイして再ログインします。移行前の Cookie は無効になります。セッションは GitHub のトークン有効期限または7日間の短い方で終了します。トークン有効期限をオンにした App の既定は8時間で、期限切れ後は再ログインします。自動更新は #26 で対応予定です。「リポジトリ管理」からログアウトすると現在のセッションが無効になります。
+4. 以下の手順でデプロイし、初回は再ログインします。ホスト版のセッションはログインから最大7日間有効です。GitHub のアクセストークンは Worker が自動更新します。GitHub の認可が取り消され、更新トークンが無効になった場合は再ログインが必要です。「リポジトリ管理」からログアウトすると現在のセッションが無効になります。既存の D1 では Worker が更新の排他制御に使うテーブルを初回 API アクセス時に作成します。
 5. private repository の候補・登録・更新、読み取り専用の書き込み制限を確認します。対象外の private repository を手入力してインストール案内が出ることも確認します。動作確認後、旧 OAuth App の利用先を確認して削除し、Site から旧 `GITHUB_CLIENT_ID` と `GITHUB_CLIENT_SECRET` を削除します。
 
 ```sh
