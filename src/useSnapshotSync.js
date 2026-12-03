@@ -88,7 +88,7 @@ export function useSnapshotSync(
           const result = await startAutomaticRefresh(resume);
           if (alive && result.error)
             setRefreshError({ at: Date.now(), message: result.error });
-          return result.delay;
+          return Math.min(result.delay, s.pollAfterMs || 1500);
         }
         return s.pollAfterMs || 1500;
       } catch {
