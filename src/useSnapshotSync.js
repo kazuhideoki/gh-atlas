@@ -5,7 +5,10 @@ import {
   readRepositoryCache,
   writeRepositoryCache,
 } from "./repository-cache.js";
-import { createSnapshotPoller } from "../lib/snapshot-poll.mjs";
+import {
+  createAutomaticRefresh,
+  createSnapshotPoller,
+} from "../lib/snapshot-poll.mjs";
 /** @typedef {import("./snapshot-types").Snapshot} Snapshot */
 /** @typedef {import("./snapshot-types").SnapshotState} SnapshotState */
 /**
@@ -47,6 +50,7 @@ export function useSnapshotSync(
   }
   useEffect(() => {
     let alive = true;
+    const startAutomaticRefresh = createAutomaticRefresh(repoFetch);
     async function poll({ resume = false } = {}) {
       try {
         const revision = snapshotRevision.current;
@@ -81,14 +85,10 @@ export function useSnapshotSync(
           document.visibilityState === "visible"
         ) {
           // The shared server lease deduplicates requests from tabs/devices.
-          await repoFetch(
-            `/api/refresh?automatic=1${resume ? "&resume=1" : ""}`,
-            {
-              method: "POST",
-              headers: { "X-Task-Map": "refresh" },
-            },
-          );
-          return 500;
+          const result = await startAutomaticRefresh(resume);
+          if (alive && result.error)
+            setRefreshError({ at: Date.now(), message: result.error });
+          return Math.min(result.delay, s.pollAfterMs || 1500);
         }
         return s.pollAfterMs || 1500;
       } catch {
