@@ -27,7 +27,9 @@ const githubToken = "ghu_test-github-token";
 
 test("Worker initializes each DB once and retries a failed batch", async (t) => {
   const worker = createWorker(new Map());
-  const prepare = (sql) => sql;
+  const prepare = () => ({
+    all: () => ({ results: [{ name: "registration_id" }] }),
+  });
   const first = {
     prepare,
     batch: t.mock.fn(async () => {
@@ -271,8 +273,12 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
     post({ repo: "test/repo" }, { Cookie: "other=1; " + cookie }),
   );
   assert.equal(add.status, 200);
+  const { registration_id } = sqlite
+    .prepare("SELECT registration_id FROM atlas_repos WHERE repo=?")
+    .get("test/repo");
+  assert.match(registration_id, /^[a-f0-9-]{36}$/);
   assert.deepEqual(await (await repos({ Cookie: cookie })).json(), {
-    repos: [{ repo: "test/repo", writable: 0 }],
+    repos: [{ repo: "test/repo", registration_id, writable: 0 }],
   });
   const snapshot = await call("/api/repos/test/repo/snapshot", {
     headers: { Cookie: cookie },
@@ -350,7 +356,7 @@ test("Worker authenticates with a host-only Cookie, checks OAuth, and revokes se
   repoResponse = () => Response.json({ id: 2, full_name: "test/repo" });
   assert.equal((await register("test/repo")).status, 409);
   assert.deepEqual(await (await repos({ Cookie: cookie })).json(), {
-    repos: [{ repo: "test/repo", writable: 1 }],
+    repos: [{ repo: "test/repo", registration_id, writable: 1 }],
   });
 
   sqlite.prepare("UPDATE atlas_sessions SET expires = 0").run();

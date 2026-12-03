@@ -436,7 +436,12 @@ export function Workspace() {
       )}
       {selected && (
         <App
-          key={selected.repo + ":" + Boolean(selected.writable)}
+          key={[
+            selected.repo,
+            selected.registration_id,
+            Boolean(selected.writable),
+          ].join(":")}
+          registrationId={selected.registration_id}
           repo={selected.repo}
           repoSelect={repoSelect}
           repoManage={repoManage}

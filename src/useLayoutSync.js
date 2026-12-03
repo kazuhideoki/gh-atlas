@@ -2,15 +2,22 @@ import { useRepositoryApi } from "./RepositoryApi.js";
 import { useEffect, useRef, useState } from "react";
 import { createLayoutSync } from "../lib/layout-sync.mjs";
 import { cleanPositions } from "../lib/layout.mjs";
-export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
+export function useLayoutSync(
+  storageScope,
+  registrationId,
+  loaded,
+  view,
+  setView,
+  showSuccess,
+) {
   const { repoFetch } = useRepositoryApi();
   const [message, setMessage] = useState("");
   const current = useRef(view);
   current.current = view;
   const sync = useRef(null);
   useEffect(() => {
-    if (!loaded || !repo) return;
-    const key = `task-map:layout-pending:${repo}`;
+    if (!loaded || !storageScope) return;
+    const key = `task-map:layout-pending:${storageScope}`;
     const controller = createLayoutSync({
       initial: () => cleanPositions(current.current.positions),
       readDraft: () => {
@@ -36,10 +43,13 @@ export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
           signal: AbortSignal.timeout(15000),
           headers: {
             "Content-Type": "application/json",
+            "X-Atlas-Registration": registrationId,
             "X-Task-Map": "layout",
           },
           ...(method !== "GET" ? { body: JSON.stringify({ positions }) } : {}),
         });
+        if ([404, 409].includes(response.status))
+          throw Object.assign(new Error(), { staleRegistration: true });
         if (!response.ok) throw new Error("Layout sync failed");
         const result = await response.json();
         return {
@@ -80,7 +90,7 @@ export function useLayoutSync(repo, loaded, view, setView, showSuccess) {
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [repoFetch, repo, loaded, setView, showSuccess]);
+  }, [repoFetch, storageScope, registrationId, loaded, setView, showSuccess]);
   return {
     message,
     retry: () => sync.current?.refresh(),

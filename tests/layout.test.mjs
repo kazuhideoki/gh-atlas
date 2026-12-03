@@ -2,17 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
+import { route } from "../worker/router.js";
 import { LayoutStore, layoutApi } from "../lib/layout.mjs";
 import { createLayoutSync } from "../lib/layout-sync.mjs";
 function dbStore() {
   const db = new DatabaseSync(":memory:");
-  db.exec(
-    readFileSync(
-      new URL("../drizzle/0001_task_map_layout.sql", import.meta.url),
-      "utf8",
-    ),
+  for (const file of [
+    "0000_task_map_cache",
+    "0001_task_map_layout",
+    "0002_atlas",
+    "0003_registration_id",
+  ])
+    db.exec(
+      readFileSync(
+        new URL("../drizzle/" + file + ".sql", import.meta.url),
+        "utf8",
+      ),
+    );
+  db.prepare("INSERT INTO atlas_repos (repo, github_id) VALUES (?, ?)").run(
+    "test/repo",
+    1,
   );
   const adapter = {
+    batch: (items) => Promise.all(items.map((item) => item.run())),
     prepare: (sql) => ({
       bind: (...args) => ({
         first: async () => db.prepare(sql).get(...args),
@@ -20,7 +32,11 @@ function dbStore() {
       }),
     }),
   };
-  return { db, store: new LayoutStore(adapter, "test/repo") };
+  return {
+    db,
+    adapter,
+    store: new LayoutStore(adapter, "test/repo", "legacy"),
+  };
 }
 const a = { a: { x: 1, y: 2 } },
   b = { b: { x: 3, y: 4 } };
@@ -148,4 +164,101 @@ test("offline pending layout survives retries without a stale read", async () =>
   assert.equal(draft, null);
   assert.deepEqual(applied, a);
   sync.stop();
+});
+
+test("in-flight layout writes cannot restore a deleted registration or overwrite its replacement", async (t) => {
+  t.mock.method(globalThis, "fetch", () =>
+    Response.json({ id: 1, full_name: "test/repo" }),
+  );
+  for (const method of ["POST", "PUT"]) {
+    for (const registerAgain of [false, true]) {
+      const { db, adapter, store } = dbStore();
+      try {
+        await store.write(a);
+        const call = (path, options) =>
+          route(
+            new Request("https://map.test/api/repos" + path, {
+              ...options,
+              headers: { origin: "https://map.test", ...options.headers },
+            }),
+            { DB: adapter },
+            {},
+            "token",
+          );
+        const { promise: reading, resolve: signalReading } =
+          Promise.withResolvers();
+        let body;
+        const saving = call("/test/repo/layout", {
+          method,
+          headers: { "X-Task-Map": "layout" },
+          duplex: "half",
+          body: new ReadableStream(
+            {
+              start(controller) {
+                body = controller;
+              },
+              pull() {
+                signalReading();
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+        });
+        await Promise.race([
+          reading,
+          saving.then((response) => {
+            throw Error("Save returned early: " + response.status);
+          }),
+        ]);
+        assert.equal(
+          (await call("/test/repo", { method: "DELETE" })).status,
+          200,
+        );
+        if (registerAgain) {
+          const register = () =>
+            call("", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ repo: "test/repo" }),
+            });
+          assert.equal((await register()).status, 200);
+          const { registration_id } = db
+            .prepare("SELECT registration_id FROM atlas_repos")
+            .get();
+          assert.notEqual(registration_id, "legacy");
+          assert.equal((await register()).status, 200);
+          const save = (headers) =>
+            call("/test/repo/layout", {
+              method,
+              headers: { "X-Task-Map": "layout", ...headers },
+              body: JSON.stringify({ positions: b }),
+            });
+          assert.equal((await save({})).status, 409);
+          assert.equal(
+            (await save({ "X-Atlas-Registration": registration_id })).status,
+            200,
+          );
+        }
+        body.enqueue(
+          new TextEncoder().encode(JSON.stringify({ positions: a })),
+        );
+        body.close();
+        assert.equal((await saving).status, 409);
+        assert.equal((await layoutApi(req(), store)).status, 409);
+        const row = db
+          .prepare("SELECT positions FROM task_map_layout WHERE repo = ?")
+          .get("test/repo");
+        assert.deepEqual(
+          row ? JSON.parse(row.positions) : null,
+          registerAgain ? b : null,
+        );
+        assert.equal(
+          (await call("/test/repo/layout", {})).status,
+          registerAgain ? 409 : 404,
+        );
+      } finally {
+        db.close();
+      }
+    }
+  }
 });
