@@ -244,7 +244,18 @@ test("in-flight layout writes cannot restore a deleted registration or overwrite
         );
         body.close();
         assert.equal((await saving).status, 409);
-        assert.deepEqual(await store.read(), registerAgain ? b : null);
+        assert.equal((await layoutApi(req(), store)).status, 409);
+        const row = db
+          .prepare("SELECT positions FROM task_map_layout WHERE repo = ?")
+          .get("test/repo");
+        assert.deepEqual(
+          row ? JSON.parse(row.positions) : null,
+          registerAgain ? b : null,
+        );
+        assert.equal(
+          (await call("/test/repo/layout", {})).status,
+          registerAgain ? 409 : 404,
+        );
       } finally {
         db.close();
       }

@@ -7,7 +7,12 @@ test("registered cache reads survive a GitHub outage; refresh and writes still v
   const snapshot = { repo, issues: [{ number: 1 }] };
   const positions = { root: { x: 3, y: 5 } };
   const rows = {
-    atlas_repos: { repo, github_id: 123, writable: 1 },
+    atlas_repos: {
+      repo,
+      github_id: 123,
+      writable: 1,
+      registration_id: "legacy",
+    },
     task_map_cache: { snapshot: JSON.stringify(snapshot) },
     task_map_layout: { positions: JSON.stringify(positions) },
   };
@@ -16,6 +21,7 @@ test("registered cache reads survive a GitHub outage; refresh and writes still v
       bind: (key) => ({
         first: () => {
           assert.equal(key, repo);
+          if (sql.includes("JOIN task_map_layout")) return rows.task_map_layout;
           return rows[sql.match(/FROM (\w+)/i)[1]];
         },
       }),
