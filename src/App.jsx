@@ -87,6 +87,18 @@ function MapApp({ repo, registrationId, repoSelect, repoManage }) {
     });
   }, []);
   const [dependencyBusy, setDependencyBusy] = useState(false);
+  useEffect(() => {
+    const clearHover = () => setHoveredRelation(null);
+    window.addEventListener("keydown", clearHover, true);
+    return () => window.removeEventListener("keydown", clearHover, true);
+  }, []);
+
+  function hoverOnMove(event, type, id) {
+    if (event.buttons || (!event.movementX && !event.movementY)) return;
+    setHoveredRelation((current) =>
+      current?.type === type && current.id === id ? current : { type, id },
+    );
+  }
   const [issueActionSending, setIssueActionSending] = useState(false);
   const [dependencyStatus, setDependencyStatus] = useState(null);
   const dependencyDrag = useRef(null);
@@ -802,12 +814,12 @@ function MapApp({ repo, registrationId, repoSelect, repoManage }) {
                   layoutSync.save(positions);
                 }}
                 deleteKeyCode={null}
-                onEdgeMouseEnter={(_, e) =>
-                  setHoveredRelation({ type: "edge", id: e.id })
+                onEdgeMouseMove={(event, edge) =>
+                  hoverOnMove(event, "edge", edge.id)
                 }
                 onEdgeMouseLeave={() => setHoveredRelation(null)}
-                onNodeMouseEnter={(_, n) =>
-                  setHoveredRelation({ type: "issue", id: n.id })
+                onNodeMouseMove={(event, node) =>
+                  hoverOnMove(event, "issue", node.id)
                 }
                 onNodeMouseLeave={() => setHoveredRelation(null)}
                 onEdgeClick={(_, e) => setSelection({ type: "edge", id: e.id })}
